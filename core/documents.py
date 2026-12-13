@@ -4,6 +4,7 @@ import math
 import struct
 import zlib
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -419,8 +420,10 @@ def build_statement_pdf(
         base_size,
         style.get("text_align", {}).get("intro", "left"),
     )
+    signature = escape(manifest.read_block("signature.txt").strip())
+    closing_text = "\n\n".join(block for block in (signature, rendered_closing.strip()) if block)
     closing_h = measure_paragraph_height(
-        rendered_closing,
+        closing_text,
         geo.content_width_pt,
         font_name,
         base_size,
@@ -569,9 +572,9 @@ def build_statement_pdf(
             p.drawOn(c, geo.margin_left_pt, cursor_y - h)
             cursor_y -= h + block_gap
 
-        if is_last and rendered_closing.strip():
+        if is_last and closing_text:
             p = _paragraph(
-                rendered_closing,
+                closing_text,
                 font_name,
                 base_size,
                 color,
@@ -662,9 +665,11 @@ def build_cover_letter_pdf(
         p.drawOn(c, geo.margin_left_pt, cursor_y - h)
         cursor_y -= h + 12
 
-    sig_lines = cover_cfg.get("signature_block", [])
-    if sig_lines:
-        p = _paragraph("<br/>".join(sig_lines), font_name, base_size, color)
+    signature = escape(manifest.read_block("signature.txt").strip())
+    if not signature:
+        signature = "\n".join(cover_cfg.get("signature_block", []))
+    if signature:
+        p = _paragraph(signature, font_name, base_size, color)
         w, h = p.wrap(geo.content_width_pt, 1_000_000)
         p.drawOn(c, geo.margin_left_pt, cursor_y - h)
 
