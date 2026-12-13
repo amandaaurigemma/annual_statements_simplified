@@ -72,6 +72,7 @@ class CsvSchema:
     max_groups: int
     required_headers: tuple[str, ...]
     required_headers_email_delivery: tuple[str, ...]
+    statement_type_header: str = "Donor Annual Statement Type"
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,9 @@ def load_app_config(
             required_headers=tuple(schema_raw.get("required_headers", [])),
             required_headers_email_delivery=tuple(
                 schema_raw.get("required_headers_email_delivery", [])
+            ),
+            statement_type_header=schema_raw.get("delivery", {}).get(
+                "statement_type", "Donor Annual Statement Type"
             ),
         )
     except KeyError as exc:

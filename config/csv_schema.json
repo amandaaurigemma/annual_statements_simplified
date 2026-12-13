@@ -1,6 +1,7 @@
 {
   "encoding_candidates": ["utf-8-sig", "cp1252"],
   "identity": { "constituent_id": "Constituent ID" },
+  "delivery": { "statement_type": "Donor Annual Statement Type" },
   "name_address": {
     "addressee": "Primary Addressee",
     "salutation": "Primary Salutation",

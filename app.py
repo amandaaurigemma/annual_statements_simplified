@@ -6,7 +6,7 @@ import sys
 
 import streamlit as st
 
-from core.batch import create_batch, export_mail, generate, mutate, stage_emails
+from core.batch import BatchContext, create_batches, export_mail, generate, mutate, stage_emails
 from core.config import AppConfig, load_app_config
 from core.delivery import (
     cancel,
@@ -39,11 +39,12 @@ from core.utils import (
 
 K_AUTHED = "authed"
 K_RUN_STAGE = "run_stage"
-K_BATCH_CTX = "batch_ctx"
+K_BATCH_CONTEXTS = "batch_contexts"
+K_PRINT_OUTPUTS = "print_outputs"
 K_SESSION_ID = "session_id"
 K_ACTIVE_WORKER = "active_worker"
 
-RUN_STAGE_KEYS = (K_RUN_STAGE, K_BATCH_CTX)
+RUN_STAGE_KEYS = (K_RUN_STAGE, K_BATCH_CONTEXTS, K_PRINT_OUTPUTS)
 
 
 @st.cache_resource
@@ -76,6 +77,7 @@ def reset_run() -> None:
 
 
 STAGE_LABELS = ["Upload", "Validate", "Generate", "Review", "Deliver", "Done"]
+DELIVERY_LABELS = {DeliveryMethod.MAIL: "Mailed", DeliveryMethod.EMAIL: "Emailed"}
 
 _STATUS_COLORS = {
     "included": STATUS_COLOR_GREEN,
@@ -138,25 +140,22 @@ def _stage_upload(config) -> None:
     template_options = {t.display_name: t.id for t in templates}
 
     uploaded = st.file_uploader("Donor CSV export", type=["csv"])
-    delivery_label = st.radio("Delivery method", ["Mail", "Email"], horizontal=True)
     template_label = st.selectbox("Template", list(template_options.keys()))
     year = st.number_input("Statement Year", value=default_statement_year(config.timezone), step=1)
 
     disabled = uploaded is None
     if st.button("Validate", type="primary", disabled=disabled):
-        delivery = DeliveryMethod.MAIL if delivery_label == "Mail" else DeliveryMethod.EMAIL
         try:
             with st.spinner("Reading and validating the upload..."):
-                ctx = create_batch(
+                contexts = create_batches(
                     uploaded.getvalue(),
                     uploaded.name,
                     template_options[template_label],
-                    delivery,
                     int(year),
                     config,
                     db=get_db(),
                 )
-            st.session_state[K_BATCH_CTX] = ctx
+            st.session_state[K_BATCH_CONTEXTS] = contexts
             st.session_state[K_RUN_STAGE] = 2
             st.rerun()
         except CsvError as exc:
@@ -164,18 +163,33 @@ def _stage_upload(config) -> None:
 
 
 def _stage_validation() -> None:
-    ctx = st.session_state[K_BATCH_CTX]
-    report = ctx.validation
+    contexts = st.session_state[K_BATCH_CONTEXTS]
+    blocking = [message for ctx in contexts for message in ctx.validation.blocking]
 
-    if report.has_blocking_errors:
+    if blocking:
         st.error("This upload cannot proceed:")
-        for msg in report.blocking:
+        for msg in blocking:
             st.write(f"- {msg}")
         if st.button("Start over"):
             reset_run()
             st.rerun()
         return
 
+    for ctx in contexts:
+        _render_batch_validation(ctx)
+
+    col1, col2 = st.columns(2)
+    if col1.button("Generate statements", type="primary"):
+        st.session_state[K_RUN_STAGE] = 3
+        st.rerun()
+    if col2.button("Start over"):
+        reset_run()
+        st.rerun()
+
+
+def _render_batch_validation(ctx: BatchContext) -> None:
+    st.subheader(DELIVERY_LABELS[ctx.batch.delivery])
+    report = ctx.validation
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Rows", len(ctx.ingest.donors))
     c2.metric("Gift columns detected", len(ctx.ingest.gift_group_indexes))
@@ -196,42 +210,43 @@ def _stage_validation() -> None:
         ]
         st.dataframe(rows_table, width="stretch")
         st.download_button(
-            "Download validation.csv", report.to_csv_bytes(), "validation.csv", "text/csv"
+            "Download validation CSV",
+            report.to_csv_bytes(),
+            f"validation-{ctx.batch.delivery.value}.csv",
+            "text/csv",
+            key=f"validation-{ctx.batch.batch_id}",
         )
     else:
         st.info("No findings -- this upload is clean.")
 
-    col1, col2 = st.columns(2)
-    if col1.button("Generate statements", type="primary"):
-        st.session_state[K_RUN_STAGE] = 3
-        st.rerun()
-    if col2.button("Start over"):
-        reset_run()
-        st.rerun()
-
 
 def _stage_generation(db) -> None:
-    ctx = st.session_state[K_BATCH_CTX]
+    contexts = st.session_state[K_BATCH_CONTEXTS]
     progress = st.progress(0.0, text="Starting...")
+    total = sum(ctx.batch.row_count for ctx in contexts)
+    completed = 0
 
-    def on_progress(done, total, label):
-        progress.progress(done / total, text=f"{done} / {total} — {label}")
+    def on_progress(done, _batch_total, label):
+        progress.progress((completed + done) / total, text=f"{completed + done} / {total} — {label}")
 
     with st.spinner("Generating statements..."):
-        generate(ctx, db=db, on_progress=on_progress)
-
-    included = sum(1 for r in ctx.records.values() if r.status == RecordStatus.INCLUDED)
-    errored = sum(1 for r in ctx.records.values() if r.status == RecordStatus.ERROR)
-    c1, c2 = st.columns(2)
-    c1.metric("Generated", included)
-    c2.metric("Errors", errored)
+        for ctx in contexts:
+            generate(ctx, db=db, on_progress=on_progress)
+            completed += ctx.batch.row_count
 
     st.session_state[K_RUN_STAGE] = 4
     st.rerun()
 
 
 def _stage_review(db) -> None:
-    ctx = st.session_state[K_BATCH_CTX]
+    contexts = st.session_state[K_BATCH_CONTEXTS]
+    if len(contexts) == 1:
+        ctx = contexts[0]
+        st.subheader(DELIVERY_LABELS[ctx.batch.delivery])
+    else:
+        batches = {ctx.batch.delivery: ctx for ctx in contexts}
+        delivery = st.selectbox("Batch to review", list(batches), format_func=DELIVERY_LABELS.get)
+        ctx = batches[delivery]
 
     included = sum(1 for r in ctx.records.values() if r.status == RecordStatus.INCLUDED)
     skipped = sum(1 for r in ctx.records.values() if r.status == RecordStatus.SKIPPED)
@@ -268,8 +283,8 @@ def _stage_review(db) -> None:
                 }
             )
         st.dataframe(rows, width="stretch", height=400)
-        selected_row = st.number_input(
-            "Row to review", min_value=0, max_value=max(ctx.records) if ctx.records else 0, step=1
+        selected_row = st.selectbox(
+            "Row to review", sorted(ctx.records), key=f"review-row-{ctx.batch.batch_id}"
         )
 
     with right:
@@ -326,23 +341,31 @@ def _stage_review(db) -> None:
 
 
 def _stage_deliver(db) -> None:
-    ctx = st.session_state[K_BATCH_CTX]
+    for ctx in st.session_state[K_BATCH_CONTEXTS]:
+        st.subheader(DELIVERY_LABELS[ctx.batch.delivery])
+        _render_batch_delivery(ctx, db)
 
+    if st.button("Finish run"):
+        st.session_state[K_RUN_STAGE] = 6
+        st.rerun()
+
+
+def _render_batch_delivery(ctx: BatchContext, db: Database) -> None:
     if ctx.batch.delivery == DeliveryMethod.MAIL:
         if st.button("Generate print files", type="primary"):
             with st.spinner("Building mail merge and envelopes..."):
                 outputs = export_mail(ctx, db=db)
-            st.session_state["_deliver_outputs"] = outputs
+            st.session_state[K_PRINT_OUTPUTS] = outputs
 
-        outputs = st.session_state.get("_deliver_outputs")
+        outputs = st.session_state.get(K_PRINT_OUTPUTS)
         if outputs:
-            for name, path in outputs.items():
+            for path in outputs.values():
                 st.download_button(f"Download {path.name}", path.read_bytes(), path.name)
     else:
         staged_count = sum(
             1
             for r in ctx.records.values()
-            if r.status == RecordStatus.INCLUDED and r.donor.email.strip()
+            if r.status == RecordStatus.INCLUDED and r.pdf_path and r.donor.email.strip()
         )
         st.write(f"{staged_count} email(s) ready to stage for review.")
         exported = get_export(db, ctx.batch.batch_id) is not None
@@ -355,15 +378,11 @@ def _stage_deliver(db) -> None:
                 f"Staged {len(staged)} email(s). Open the Email Queue page to review and send."
             )
 
-    if st.button("Finish batch"):
-        st.session_state[K_RUN_STAGE] = 6
-        st.rerun()
-
 
 def _stage_done() -> None:
-    ctx = st.session_state[K_BATCH_CTX]
-    st.success(f"Batch {ctx.batch.batch_id} complete.")
-    if st.button("Start new batch", type="primary"):
+    for ctx in st.session_state[K_BATCH_CONTEXTS]:
+        st.success(f"{DELIVERY_LABELS[ctx.batch.delivery]} batch {ctx.batch.batch_id} complete.")
+    if st.button("Start new run", type="primary"):
         reset_run()
         st.rerun()
 
