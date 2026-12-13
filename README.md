@@ -46,11 +46,13 @@ internal host address from an operator workstation. See the
   to save messages in classic Outlook Drafts on Windows.
 - `config/csv_schema.json` maps app fields to the column headers in the
   Raiser's Edge export.
-- `templates/` contains four starter templates. Replace the sample artwork
-  and fill in all `[REVIEW: ...]` copy, including the return address, EIN, and
-  signatures, before sending statements. For templates that request Carlito,
-  place `Carlito-Regular.ttf`, `Carlito-Bold.ttf`, and `Carlito-Italic.ttf` in
-  `assets/fonts/`. The app uses Helvetica when those files are absent.
+- `templates/` contains four starter templates. Edit the common header and
+  statement tax language in `templates/shared/`. Edit each region's footer
+  and signature in `templates/shared/denver/` or `templates/shared/wslope/`.
+  Fill in all `[REVIEW: ...]` copy before sending statements. For templates
+  that request Carlito, place `Carlito-Regular.ttf`, `Carlito-Bold.ttf`, and
+  `Carlito-Italic.ttf` in `assets/fonts/`. The app uses Helvetica when those
+  files are absent.
   See the [template author guide](docs/TEMPLATES.md).
 
 To generate the optional operator passcode hash without putting the passcode

@@ -187,7 +187,7 @@ class TemplateManifest:
     raw: dict
 
     def block_path(self, filename: str) -> Path:
-        return self.dir_path / filename
+        return self.dir_path / self.raw.get("blocks", {}).get(filename, filename)
 
     def asset_path(self, relative: str) -> Path:
         return self.dir_path / relative
@@ -224,6 +224,9 @@ def _validate_assets(raw: dict, dir_path: Path, manifest_id: str) -> None:
         file_rel = img.get("file")
         if file_rel and not (dir_path / file_rel).exists():
             raise TemplateError(f"Template {manifest_id}: missing asset {file_rel!r} for {key}")
+    for block, file_rel in raw.get("blocks", {}).items():
+        if not (dir_path / file_rel).is_file():
+            raise TemplateError(f"Template {manifest_id}: missing file {file_rel!r} for {block}")
 
 
 _SYNTHETIC_DONOR_FIELDS = {

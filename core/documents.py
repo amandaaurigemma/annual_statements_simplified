@@ -4,6 +4,7 @@ import math
 import struct
 import zlib
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -18,7 +19,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.models import Donor, Gift, LayoutResult
 from core.templates import TemplateManifest
-from core.utils import LEADING_FACTOR, POINTS_PER_INCH, format_currency, format_mm_dd
+from core.utils import LEADING_FACTOR, POINTS_PER_INCH, format_currency, format_mm_dd_yyyy
 
 # Page layout
 
@@ -307,19 +308,19 @@ def _paragraph(
 def _build_gift_table_rows(gifts: tuple[Gift, ...], labels: dict) -> list[list[str]]:
     rows = [
         [
-            "",
             labels.get("date", "Date"),
             labels.get("amount", "Gift Amount"),
             labels.get("receipt", "Receipt Amount"),
         ]
     ]
     for g in gifts:
-        marker = "*" if g.is_ira else ""
+        amount_text = format_currency(g.amount)
+        if g.is_ira:
+            amount_text += "*"
         rows.append(
             [
-                marker,
-                format_mm_dd(g.date),
-                format_currency(g.amount),
+                format_mm_dd_yyyy(g.date),
+                amount_text,
                 format_currency(g.receipt_amount),
             ]
         )
@@ -335,27 +336,34 @@ def _draw_table(
     font_size: float,
     row_pad_pt: float,
     style: dict,
-    marker_pt: float,
     col_fracs: tuple[float, float, float],
     totals_row: list[str] | None,
 ) -> float:
-    remaining = width - marker_pt
-    col_widths = [marker_pt] + [remaining * f for f in col_fracs]
-    all_rows = list(rows) + ([totals_row] if totals_row else [])
+    col_widths = [width * fraction for fraction in col_fracs]
+    all_rows = rows + ([totals_row] if totals_row else [])
     table = Table(all_rows, colWidths=col_widths)
-    table.setStyle(
-        TableStyle(
+    commands = [
+        ("FONTSIZE", (0, 0), (-1, -1), font_size),
+        ("TOPPADDING", (0, 0), (-1, -1), row_pad_pt),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), row_pad_pt),
+        ("GRID", (0, 0), (-1, -1), 0.5, HexColor(style.get("grid_color", "#c9c9c9"))),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+    ]
+    if rows:
+        commands.extend(
             [
-                ("FONTSIZE", (0, 0), (-1, -1), font_size),
-                ("TOPPADDING", (0, 0), (-1, -1), row_pad_pt),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), row_pad_pt),
-                ("GRID", (0, 0), (-1, -1), 0.5, HexColor(style.get("grid_color", "#c9c9c9"))),
                 ("BACKGROUND", (0, 0), (-1, 0), HexColor(style.get("header_bg", "#f0efe9"))),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("ALIGN", (2, 0), (3, -1), "RIGHT"),
             ]
         )
-    )
+    if totals_row:
+        commands.extend(
+            [
+                ("BACKGROUND", (0, -1), (-1, -1), HexColor("#fff0c2")),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ]
+        )
+    table.setStyle(TableStyle(commands))
     w, h = table.wrap(width, 1_000_000)
     table.drawOn(c, x, top_y - h)
     return h
@@ -383,11 +391,10 @@ def build_statement_pdf(
     gift_cfg = style.get("gift_table", {})
     cols = gift_cfg.get("columns", {})
     col_fracs = (
-        cols.get("date_frac", 0.22),
-        cols.get("amount_frac", 0.39),
-        cols.get("receipt_frac", 0.39),
+        cols.get("date_frac", 0.26),
+        cols.get("amount_frac", 0.37),
+        cols.get("receipt_frac", 0.37),
     )
-    marker_pt = cols.get("marker_pt", 10)
 
     header_path = manifest.asset_path(header_cfg["file"]) if header_cfg.get("file") else None
     footer_path = manifest.asset_path(footer_cfg["file"]) if footer_cfg.get("file") else None
@@ -413,8 +420,10 @@ def build_statement_pdf(
         base_size,
         style.get("text_align", {}).get("intro", "left"),
     )
+    signature = escape(manifest.read_block("signature.txt").strip())
+    closing_text = "\n\n".join(block for block in (signature, rendered_closing.strip()) if block)
     closing_h = measure_paragraph_height(
-        rendered_closing,
+        closing_text,
         geo.content_width_pt,
         font_name,
         base_size,
@@ -457,7 +466,6 @@ def build_statement_pdf(
     totals_row = None
     if gift_cfg.get("show_totals", True):
         totals_row = [
-            "",
             gift_cfg.get("totals_label", "Total"),
             format_currency(donor.total_amount),
             format_currency(donor.total_receipt),
@@ -511,7 +519,6 @@ def build_statement_pdf(
                 layout.font_size,
                 layout.row_pad_pt,
                 gift_cfg,
-                marker_pt,
                 col_fracs,
                 None,
             )
@@ -524,7 +531,6 @@ def build_statement_pdf(
                 layout.font_size,
                 layout.row_pad_pt,
                 gift_cfg,
-                marker_pt,
                 col_fracs,
                 None,
             )
@@ -533,14 +539,13 @@ def build_statement_pdf(
             if sub_totals_row:
                 h_tot = _draw_table(
                     c,
-                    [["", "", "", ""]],
+                    [],
                     geo.margin_left_pt,
                     cursor_y,
                     geo.content_width_pt,
                     layout.font_size,
                     layout.row_pad_pt,
                     gift_cfg,
-                    marker_pt,
                     col_fracs,
                     sub_totals_row,
                 )
@@ -556,7 +561,6 @@ def build_statement_pdf(
                 layout.font_size,
                 layout.row_pad_pt,
                 gift_cfg,
-                marker_pt,
                 col_fracs,
                 sub_totals_row if is_last else None,
             )
@@ -568,9 +572,9 @@ def build_statement_pdf(
             p.drawOn(c, geo.margin_left_pt, cursor_y - h)
             cursor_y -= h + block_gap
 
-        if is_last and rendered_closing.strip():
+        if is_last and closing_text:
             p = _paragraph(
-                rendered_closing,
+                closing_text,
                 font_name,
                 base_size,
                 color,
@@ -661,9 +665,11 @@ def build_cover_letter_pdf(
         p.drawOn(c, geo.margin_left_pt, cursor_y - h)
         cursor_y -= h + 12
 
-    sig_lines = cover_cfg.get("signature_block", [])
-    if sig_lines:
-        p = _paragraph("<br/>".join(sig_lines), font_name, base_size, color)
+    signature = escape(manifest.read_block("signature.txt").strip())
+    if not signature:
+        signature = "\n".join(cover_cfg.get("signature_block", []))
+    if signature:
+        p = _paragraph(signature, font_name, base_size, color)
         w, h = p.wrap(geo.content_width_pt, 1_000_000)
         p.drawOn(c, geo.margin_left_pt, cursor_y - h)
 
