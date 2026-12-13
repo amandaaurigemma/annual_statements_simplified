@@ -10,7 +10,7 @@
   "footer_image": { "file": "assets/footer.png", "max_height_in": 0.8, "align": "center" },
   "text_align": { "intro": "left", "closing": "left" },
   "gift_table": {
-    "columns": { "date_frac": 0.22, "amount_frac": 0.39, "receipt_frac": 0.39 },
+    "columns": { "date_frac": 0.26, "amount_frac": 0.37, "receipt_frac": 0.37 },
     "header_labels": { "date": "Date", "amount": "Gift Amount", "receipt": "Receipt Amount" },
     "font_size": 9.5, "min_font_size": 8.0, "font_step": 0.5,
     "row_pad_pt": 3.0, "min_row_pad_pt": 1.5,

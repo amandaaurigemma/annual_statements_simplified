@@ -38,9 +38,9 @@
   },
   "gift_table": {
     "columns": {
-      "date_frac": 0.22,
-      "amount_frac": 0.39,
-      "receipt_frac": 0.39
+      "date_frac": 0.26,
+      "amount_frac": 0.37,
+      "receipt_frac": 0.37
     },
     "header_labels": {
       "date": "Date",

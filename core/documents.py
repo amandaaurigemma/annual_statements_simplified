@@ -18,7 +18,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.models import Donor, Gift, LayoutResult
 from core.templates import TemplateManifest
-from core.utils import LEADING_FACTOR, POINTS_PER_INCH, format_currency, format_mm_dd
+from core.utils import LEADING_FACTOR, POINTS_PER_INCH, format_currency, format_mm_dd_yyyy
 
 # Page layout
 
@@ -313,13 +313,13 @@ def _build_gift_table_rows(gifts: tuple[Gift, ...], labels: dict) -> list[list[s
         ]
     ]
     for g in gifts:
-        date_text = format_mm_dd(g.date)
+        amount_text = format_currency(g.amount)
         if g.is_ira:
-            date_text += "*"
+            amount_text += "*"
         rows.append(
             [
-                date_text,
-                format_currency(g.amount),
+                format_mm_dd_yyyy(g.date),
+                amount_text,
                 format_currency(g.receipt_amount),
             ]
         )
@@ -390,9 +390,9 @@ def build_statement_pdf(
     gift_cfg = style.get("gift_table", {})
     cols = gift_cfg.get("columns", {})
     col_fracs = (
-        cols.get("date_frac", 0.22),
-        cols.get("amount_frac", 0.39),
-        cols.get("receipt_frac", 0.39),
+        cols.get("date_frac", 0.26),
+        cols.get("amount_frac", 0.37),
+        cols.get("receipt_frac", 0.37),
     )
 
     header_path = manifest.asset_path(header_cfg["file"]) if header_cfg.get("file") else None
