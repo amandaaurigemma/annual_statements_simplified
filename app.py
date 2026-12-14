@@ -15,7 +15,6 @@ from core.delivery import (
     list_queue,
     prepare_export,
     queue_counts,
-    record_result,
     retry_failed,
     stage_records,
 )
@@ -425,28 +424,6 @@ def _render_power_automate(db, batch_id, rows, payload) -> None:
         file_name=f"{batch_id}-approved-emails.json",
         mime="application/json",
     )
-    jobs = {job["queue_id"]: job["job_id"] for job in json.loads(payload)["jobs"]}
-    pending = [
-        row["id"]
-        for row in rows
-        if row["id"] in jobs
-        and row["status"]
-        in (EmailQueueStatus.HANDOFF_PREPARED.value, EmailQueueStatus.FLOW_REVIEW.value)
-    ]
-    if not pending:
-        return
-    with st.expander("Record a result from the SharePoint ledger"):
-        queue_id = st.selectbox("Job", pending, format_func=lambda q: f"Queue {q} · {jobs[q]}")
-        label = st.radio("Result", ["Accepted for sending", "Needs review"])
-        confirmed = st.checkbox("I checked this exact job ID in SharePoint.", key=jobs[queue_id])
-        if st.button("Save result", disabled=not confirmed):
-            status = (
-                EmailQueueStatus.FLOW_ACCEPTED
-                if label == "Accepted for sending"
-                else EmailQueueStatus.FLOW_REVIEW
-            )
-            record_result(db, batch_id, queue_id, status)
-            st.rerun()
 
 
 def render_queue() -> None:
