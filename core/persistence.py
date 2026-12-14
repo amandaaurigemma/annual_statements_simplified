@@ -167,23 +167,26 @@ class Database:
 _CHUNK_SIZE = 500
 
 
-def insert_batch(db: Database, batch: Batch, status: str = "created") -> None:
-    db.execute(
-        """INSERT OR REPLACE INTO batches
+def insert_batches(db: Database, batches: list[Batch]) -> None:
+    db.executemany(
+        """INSERT INTO batches
            (batch_id, csv_filename, csv_sha256, template_id, delivery, statement_year,
             created_at_utc, created_at_local, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            batch.batch_id,
-            batch.csv_filename,
-            batch.csv_sha256,
-            batch.template_id,
-            batch.delivery.value,
-            batch.statement_year,
-            batch.created_at_utc,
-            local_iso(),
-            status,
-        ),
+        [
+            (
+                batch.batch_id,
+                batch.csv_filename,
+                batch.csv_sha256,
+                batch.template_id,
+                batch.delivery.value,
+                batch.statement_year,
+                batch.created_at_utc,
+                local_iso(),
+                "created",
+            )
+            for batch in batches
+        ],
     )
 
 

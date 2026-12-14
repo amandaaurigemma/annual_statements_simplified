@@ -5,6 +5,12 @@ print-ready statements and envelopes or deliver PDF attachments by email.
 Email delivery uses classic Outlook on Windows or a Power Automate cloud flow.
 The app stores its history and batch files locally.
 
+Include **Donor Annual Statement Type** in the export. The app creates a batch
+for each delivery type present, using `Mailed` for print files and `Emailed`
+for email staging. An upload with emailed statements also needs the **Email
+Address** column. Correct blank or unexpected statement types in the CSV before
+uploading it again.
+
 ## Install and run
 
 Use 64-bit Python 3.11 or later. Desktop Outlook delivery requires a Windows

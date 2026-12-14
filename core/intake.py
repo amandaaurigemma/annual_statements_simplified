@@ -3,8 +3,8 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections import defaultdict
-from dataclasses import dataclass, field
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Callable
 
@@ -71,9 +71,7 @@ def _detect_gift_groups(
     return groups, incomplete
 
 
-def ingest_csv(
-    csv_bytes: bytes, filename: str, config: AppConfig, *, require_email: bool
-) -> IngestResult:
+def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
     schema = config.csv_schema
     if not csv_bytes.strip():
         raise CsvError("Uploaded file is empty")
@@ -101,24 +99,26 @@ def ingest_csv(
     if not raw_rows:
         raise CsvError("Uploaded file has no data rows")
 
-    required = list(schema.required_headers)
-    if require_email:
-        required += list(schema.required_headers_email_delivery)
+    required = (*schema.required_headers, schema.statement_type_header)
     missing = [h for h in required if h not in raw_header]
     if missing:
-        raise CsvError(f"Missing required column(s): {missing}")
+        message = f"Missing required column(s): {', '.join(missing)}"
+        raise CsvError(message, operator_message=message)
 
     groups, incomplete_groups = _detect_gift_groups(raw_header, schema)
     if not any("amount" in fields for fields in groups.values()):
         raise CsvError("No gift columns detected in the uploaded CSV")
 
-    df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+    df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False, skip_blank_lines=False)
 
     donors: list[Donor] = []
     gift_issues: dict[int, list[Warning_]] = {}
     gift_group_indexes = sorted(groups)
 
     for row_index, row in df.iterrows():
+        raw_row = raw_rows[row_index]
+        if not raw_row or (len(raw_row) == 1 and not raw_row[0].strip()):
+            continue
         gifts: list[Gift] = []
         issues: list[Warning_] = []
         for idx in gift_group_indexes:
@@ -200,6 +200,9 @@ def ingest_csv(
         )
         donors.append(donor)
 
+    if not donors:
+        raise CsvError("Uploaded file has no data rows")
+
     return IngestResult(
         raw_header=raw_header,
         raw_rows=raw_rows,
@@ -209,6 +212,45 @@ def ingest_csv(
         gift_group_indexes=gift_group_indexes,
         incomplete_groups=incomplete_groups,
     )
+
+
+def split_by_delivery(ingest: IngestResult, schema: CsvSchema) -> dict[DeliveryMethod, IngestResult]:
+    methods = {"mailed": DeliveryMethod.MAIL, "emailed": DeliveryMethod.EMAIL}
+    groups: dict[DeliveryMethod, list[Donor]] = defaultdict(list)
+    invalid_rows = []
+    for donor in ingest.donors:
+        statement_type = donor.merge_fields[schema.statement_type_header].strip().casefold()
+        delivery = methods.get(statement_type)
+        if delivery is None:
+            invalid_rows.append(donor.row_index + 2)
+        else:
+            groups[delivery].append(donor)
+
+    if invalid_rows:
+        rows = ", ".join(str(row) for row in invalid_rows[:10])
+        detail = f"{rows} and {len(invalid_rows) - 10} more" if len(invalid_rows) > 10 else rows
+        message = f"Set {schema.statement_type_header} to Emailed or Mailed in CSV row(s) {detail}."
+        raise CsvError(message, operator_message=message)
+
+    if DeliveryMethod.EMAIL in groups:
+        missing = [h for h in schema.required_headers_email_delivery if h not in ingest.raw_header]
+        if missing:
+            message = f"Emailed statements require column(s): {', '.join(missing)}"
+            raise CsvError(message, operator_message=message)
+
+    return {
+        delivery: replace(
+            ingest,
+            donors=donors,
+            raw_rows={d.row_index: ingest.raw_rows[d.row_index] for d in donors},
+            gift_issues={
+                d.row_index: ingest.gift_issues[d.row_index]
+                for d in donors
+                if d.row_index in ingest.gift_issues
+            },
+        )
+        for delivery, donors in groups.items()
+    }
 
 
 # Validation
@@ -247,6 +289,7 @@ def validate(
     delivery: DeliveryMethod,
     *,
     history_lookup: HistoryLookup | None = None,
+    upload_counts: Counter[str] | None = None,
 ) -> ValidationReport:
     report = ValidationReport()
 
@@ -263,9 +306,8 @@ def validate(
         for w in issues:
             report._add(row_index, w)
 
-    seen_cids: dict[str, list[int]] = defaultdict(list)
-    for donor in ingest.donors:
-        seen_cids[donor.constituent_id].append(donor.row_index)
+    if upload_counts is None:
+        upload_counts = Counter(donor.constituent_id for donor in ingest.donors)
 
     for donor in ingest.donors:
         row_index = donor.row_index
@@ -273,14 +315,15 @@ def validate(
         if not donor.gifts:
             report._add(row_index, Warning_("W-NOGIFT", "warning", "Donor has zero gifts"))
 
-        if len(seen_cids[donor.constituent_id]) > 1:
+        occurrences = upload_counts[donor.constituent_id]
+        if occurrences > 1:
             report._add(
                 row_index,
                 Warning_(
                     "W-DUPFILE",
                     "warning",
                     f"Constituent ID {donor.constituent_id} appears "
-                    f"{len(seen_cids[donor.constituent_id])} times in this upload",
+                    f"{occurrences} times in this upload",
                 ),
             )
 
@@ -310,7 +353,7 @@ def validate(
                 )
 
     if history_lookup is not None:
-        cids = list(seen_cids.keys())
+        cids = list(dict.fromkeys(donor.constituent_id for donor in ingest.donors))
         hits_by_cid = history_lookup(cids)
         for donor in ingest.donors:
             hits = hits_by_cid.get(donor.constituent_id)

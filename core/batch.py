@@ -5,17 +5,21 @@ import hashlib
 import json
 import os
 import re
+import shutil
+from collections import Counter
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
+from uuid import uuid4
 
 from core.config import AppConfig
 from core.documents import build_mail_outputs, build_record_pdf
-from core.intake import IngestResult, ValidationReport, ingest_csv, validate
+from core.intake import IngestResult, ValidationReport, ingest_csv, split_by_delivery, validate
 from core.models import Batch, Donor, Overrides, Record
 from core.persistence import (
     Database,
-    insert_batch,
+    insert_batches,
     lookup_duplicates,
     record_generated,
     update_batch_status,
@@ -91,64 +95,72 @@ class BatchContext:
 # Batch creation
 
 
-def create_batch(
+def create_batches(
     csv_bytes: bytes,
     filename: str,
     template_id: str,
-    delivery: DeliveryMethod,
     statement_year: int,
     config: AppConfig,
     db: Database | None = None,
-) -> BatchContext:
+) -> list[BatchContext]:
+    ingest = ingest_csv(csv_bytes, config)
+    groups = split_by_delivery(ingest, config.csv_schema)
+    template_manifest = get_template(config.templates_dir, template_id)
+    upload_counts = Counter(donor.constituent_id for donor in ingest.donors)
+    history_lookup = (lambda cids: lookup_duplicates(db, cids)) if db is not None else None
     sha256 = hashlib.sha256(csv_bytes).hexdigest()
     timestamp = now_local(config.timezone).strftime("%Y%m%d_%H%M%S")
-    batch_id = f"{timestamp}_{template_id}_{delivery.value}"
-    batch_dir = config.batches_dir / batch_id
-    for sub in ("source", "records", "output", "logs"):
-        (batch_dir / sub).mkdir(parents=True, exist_ok=True)
-    (batch_dir / "source" / "original.csv").write_bytes(csv_bytes)
+    upload_id = f"{timestamp}_{template_id}_{uuid4().hex[:12]}"
+    created_at = utc_iso()
+    contexts = []
 
-    require_email = delivery == DeliveryMethod.EMAIL
-    ingest = ingest_csv(csv_bytes, filename, config, require_email=require_email)
+    with ExitStack() as cleanup:
+        for delivery, group in groups.items():
+            validation = validate(
+                group, delivery, history_lookup=history_lookup, upload_counts=upload_counts
+            )
+            batch_id = f"{upload_id}_{delivery.value}"
+            batch_dir = config.batches_dir / batch_id
+            batch_dir.mkdir(parents=True)
+            cleanup.callback(shutil.rmtree, batch_dir, ignore_errors=True)
+            for sub in ("source", "records", "output", "logs"):
+                (batch_dir / sub).mkdir()
+            (batch_dir / "source" / "original.csv").write_bytes(csv_bytes)
 
-    history_lookup = (lambda cids: lookup_duplicates(db, cids)) if db is not None else None
-    validation = validate(ingest, delivery, history_lookup=history_lookup)
+            ctx = BatchContext(
+                batch=Batch(
+                    batch_id=batch_id,
+                    csv_filename=filename,
+                    csv_sha256=sha256,
+                    template_id=template_id,
+                    delivery=delivery,
+                    statement_year=statement_year,
+                    created_at_utc=created_at,
+                    row_count=len(group.donors),
+                ),
+                ingest=group,
+                validation=validation,
+                template_manifest=template_manifest,
+                config=config,
+                batch_dir=batch_dir,
+            )
+            for donor in group.donors:
+                status = (
+                    RecordStatus.SKIPPED
+                    if donor.row_index in validation.auto_skip_rows
+                    else RecordStatus.INCLUDED
+                )
+                ctx.records[donor.row_index] = Record(donor=donor, status=status)
+                ctx.field_maps[donor.row_index] = _build_field_map(
+                    donor, statement_year, config.timezone
+                )
+            write_manifest(ctx)
+            contexts.append(ctx)
 
-    batch = Batch(
-        batch_id=batch_id,
-        csv_filename=filename,
-        csv_sha256=sha256,
-        template_id=template_id,
-        delivery=delivery,
-        statement_year=statement_year,
-        created_at_utc=utc_iso(),
-        row_count=len(ingest.donors),
-    )
-    if db is not None:
-        insert_batch(db, batch)
-
-    template_manifest = get_template(config.templates_dir, template_id)
-
-    ctx = BatchContext(
-        batch=batch,
-        ingest=ingest,
-        validation=validation,
-        template_manifest=template_manifest,
-        config=config,
-        batch_dir=batch_dir,
-    )
-
-    for donor in ingest.donors:
-        status = (
-            RecordStatus.SKIPPED
-            if donor.row_index in validation.auto_skip_rows
-            else RecordStatus.INCLUDED
-        )
-        ctx.records[donor.row_index] = Record(donor=donor, status=status)
-        ctx.field_maps[donor.row_index] = _build_field_map(donor, statement_year, config.timezone)
-
-    write_manifest(ctx)
-    return ctx
+        if db is not None:
+            insert_batches(db, [ctx.batch for ctx in contexts])
+        cleanup.pop_all()
+    return contexts
 
 
 # Generation and review
@@ -333,6 +345,9 @@ def _write_run_summary(ctx: BatchContext, out_path: Path) -> None:
 
 
 def export_mail(ctx: BatchContext, db: Database | None = None) -> dict[str, Path]:
+    if ctx.batch.delivery != DeliveryMethod.MAIL:
+        raise ValueError("Print files require a mailed statement batch.")
+
     included = [r for r in ctx.records.values() if r.status == RecordStatus.INCLUDED and r.pdf_path]
     fonts_dir = ctx.config.repo_root / "assets" / "fonts"
     record_paths = [(r.row_index, r.pdf_path) for r in included]
@@ -377,6 +392,9 @@ def build_email_attachment_name(ctx: BatchContext, donor: Donor) -> str:
 
 
 def stage_emails(ctx: BatchContext) -> list[dict]:
+    if ctx.batch.delivery != DeliveryMethod.EMAIL:
+        raise ValueError("Email staging requires an emailed statement batch.")
+
     staged = []
     for row_index in sorted(ctx.records):
         record = ctx.records[row_index]
