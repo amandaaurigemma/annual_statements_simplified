@@ -108,14 +108,9 @@ def split_table_height(
 ) -> tuple[float, int, int]:
     left_rows = math.ceil(n_rows / 2)
     right_rows = n_rows - left_rows
-    row_h = _row_height(font_size, row_pad_pt)
-    header_h = row_h
-    left_h = header_h + left_rows * row_h
-    right_h = (header_h + right_rows * row_h) if right_rows > 0 else 0.0
-    body_h = max(left_h, right_h)
-    if show_totals:
-        body_h += row_h
-    return body_h, left_rows, right_rows
+    left_h = single_table_height(left_rows, font_size, row_pad_pt, show_totals=False)
+    right_h = single_table_height(right_rows, font_size, row_pad_pt, show_totals=show_totals)
+    return max(left_h, right_h), left_rows, right_rows
 
 
 @dataclass(frozen=True)
@@ -544,25 +539,9 @@ def build_statement_pdf(
                 layout.row_pad_pt,
                 gift_cfg,
                 col_fracs,
-                None,
+                sub_totals_row,
             )
-            body_h = max(h_left, h_right)
-            cursor_y -= body_h
-            if sub_totals_row:
-                h_tot = _draw_table(
-                    c,
-                    [],
-                    geo.margin_left_pt,
-                    cursor_y,
-                    geo.content_width_pt,
-                    layout.font_size,
-                    layout.row_pad_pt,
-                    gift_cfg,
-                    col_fracs,
-                    sub_totals_row,
-                )
-                cursor_y -= h_tot
-            cursor_y -= table_gap
+            cursor_y -= max(h_left, h_right) + table_gap
         else:
             h = _draw_table(
                 c,
