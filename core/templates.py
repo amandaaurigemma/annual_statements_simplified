@@ -247,10 +247,13 @@ def _validate_fractions(raw: dict, manifest_id: str) -> None:
 
 
 def _validate_assets(raw: dict, dir_path: Path, manifest_id: str) -> None:
-    for key in ("header_image", "footer_image"):
-        img = raw.get(key, {})
-        file_rel = img.get("file")
-        if file_rel and not (dir_path / file_rel).exists():
+    image_files = {
+        "header_image": raw.get("header_image", {}).get("file"),
+        "footer_image": raw.get("footer_image", {}).get("file"),
+        "cover_letter.header_image": raw.get("cover_letter", {}).get("header_image"),
+    }
+    for key, file_rel in image_files.items():
+        if file_rel and not (dir_path / file_rel).is_file():
             raise TemplateError(f"Template {manifest_id}: missing asset {file_rel!r} for {key}")
     for block, file_rel in raw.get("blocks", {}).items():
         if not (dir_path / file_rel).is_file():

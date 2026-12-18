@@ -96,6 +96,7 @@
   "cover_letter": {
     "enabled": true,
     "date_line": true,
+    "header_image": "../shared/cover_header.png",
     "signature_image_url": "https://raw.githubusercontent.com/amandaaurigemma/annual_statements_simplified/f93314ba2f67e6849d7af50646dc3be17ebc675b/templates/shared/denver/signature.png"
   },
   "gifts": {

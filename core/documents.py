@@ -299,16 +299,24 @@ def _draw_image_top(
 
 
 def _paragraph(
-    text: str, font_name: str, size: float, color: str, align: str = "left", *, bullet: bool = False
+    text: str,
+    font_name: str,
+    size: float,
+    color: str,
+    align: str = "left",
+    *,
+    bullet: bool = False,
+    leading: float | None = None,
 ) -> Paragraph:
     style = ParagraphStyle(
         "body",
         fontName=font_name,
         fontSize=size,
-        leading=size * LEADING_FACTOR,
+        leading=size * LEADING_FACTOR if leading is None else leading,
         textColor=HexColor(color),
         alignment=_ALIGN_MAP.get(align, 0),
-        leftIndent=14 if bullet else 0,
+        leftIndent=26 if bullet else 0,
+        bulletIndent=12 if bullet else 0,
         bulletFontName=font_name,
         bulletFontSize=size,
     )
@@ -625,24 +633,37 @@ def build_cover_letter_pdf(
     cover_cfg = style.get("cover_letter", {})
     header_cfg = style.get("header_image", {})
     cover_header = manifest.asset_path("assets/cover_header.png")
+    if cover_cfg.get("header_image"):
+        cover_header = manifest.asset_path(cover_cfg["header_image"])
     header_path = (
         cover_header
         if cover_header.exists()
         else (manifest.asset_path(header_cfg["file"]) if header_cfg.get("file") else None)
     )
+    footer_cfg = style.get("footer_image", {})
+    footer_path = manifest.asset_path(footer_cfg["file"]) if footer_cfg.get("file") else None
+    footer_max_height = footer_cfg.get("max_height_in", 0.8)
+    footer_height = (
+        measure_image_height(footer_path, footer_max_height, geo.content_width_pt)
+        if footer_path
+        else 0.0
+    )
+    footer_top = geo.margin_bottom_pt + footer_height
+    content_bottom = footer_top + 8 if footer_height else footer_top
+    masthead_gap = 6
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(out_path), pagesize=(geo.width_pt, geo.height_pt))
     cursor_y = geo.height_pt - geo.margin_top_pt
     if header_path and header_path.exists():
         drawn = _draw_image_top(c, header_path, geo, cursor_y, header_cfg.get("max_height_in", 1.1))
-        cursor_y -= drawn + 12
+        cursor_y -= drawn + masthead_gap
 
     if cover_cfg.get("date_line", True):
         p = _paragraph(today_long, font_name, base_size, color)
         w, h = p.wrap(geo.content_width_pt, 1_000_000)
         p.drawOn(c, geo.margin_left_pt, cursor_y - h)
-        cursor_y -= h + 12
+        cursor_y -= h + masthead_gap
 
     addr_lines = [donor.addressee, *donor.address_lines, f"{donor.city}, {donor.state} {donor.zip}"]
     addr_text = "<br/>".join(escape(line) for line in addr_lines)
@@ -658,30 +679,32 @@ def build_cover_letter_pdf(
     )
     w, h = p.wrap(geo.content_width_pt, 1_000_000)
     p.drawOn(c, geo.margin_left_pt, cursor_y - h)
-    cursor_y -= h + 12
+    cursor_y -= h + masthead_gap
 
-    paragraph_gap = style.get("spacing", {}).get("paragraph_gap_pt", 6)
+    paragraph_gap = style.get("spacing", {}).get("paragraph_gap_pt", 6) + 2
 
-    def draw_cover_text(text: str, *, bullet: bool = False) -> None:
+    def draw_cover_text(text: str, size: float, *, bullet: bool = False) -> None:
         nonlocal cursor_y
-        paragraph = _paragraph(text, font_name, base_size, color, bullet=bullet)
+        paragraph = _paragraph(
+            text, font_name, size, color, bullet=bullet, leading=base_size * LEADING_FACTOR
+        )
         _, height = paragraph.wrap(geo.content_width_pt, 1_000_000)
         cursor_y -= height
-        if cursor_y < geo.margin_bottom_pt:
+        if cursor_y < content_bottom:
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
         paragraph.drawOn(c, geo.margin_left_pt, cursor_y)
 
-    def draw_cover_blocks(text: str) -> None:
+    def draw_cover_blocks(text: str, size: float) -> None:
         nonlocal cursor_y
         for is_list, lines in cover_letter_blocks(text):
             if is_list:
                 for line in lines:
-                    draw_cover_text(line, bullet=True)
+                    draw_cover_text(line, size, bullet=True)
             else:
-                draw_cover_text("\n".join(lines))
+                draw_cover_text("\n".join(lines), size)
             cursor_y -= paragraph_gap
 
-    draw_cover_blocks(rendered_cover_body)
+    draw_cover_blocks(rendered_cover_body, base_size)
 
     signature_path = manifest.block_path("signature.txt").with_suffix(".png")
     signature_height = _draw_image_top(
@@ -689,16 +712,21 @@ def build_cover_letter_pdf(
     )
     if signature_height:
         cursor_y -= signature_height
-        if cursor_y < geo.margin_bottom_pt:
+        if cursor_y < content_bottom:
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
         cursor_y -= paragraph_gap
 
     signature = escape(manifest.cover_signature())
     if signature:
-        draw_cover_text(signature)
+        draw_cover_text(signature, base_size)
         cursor_y -= paragraph_gap
 
-    draw_cover_blocks(rendered_postscript)
+    draw_cover_blocks(rendered_postscript, base_size - 1)
+
+    if footer_path and footer_height:
+        _draw_image_top(
+            c, footer_path, geo, footer_top, footer_max_height, footer_cfg.get("align", "center")
+        )
 
     c.showPage()
     c.save()
