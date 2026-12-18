@@ -654,19 +654,26 @@ def build_cover_letter_pdf(
     min_footer_top = min(geo.margin_bottom_pt, _in(0.25)) + footer_height
     content_bottom = min_footer_top + footer_gap if footer_height else geo.margin_bottom_pt
     masthead_gap = 12
-    text_left = geo.margin_left_pt + _in(0.25)
+    artwork_offset = min(_in(0.125), geo.margin_left_pt)
+    artwork_geo = replace(
+        geo,
+        margin_left_pt=geo.margin_left_pt - artwork_offset,
+        margin_right_pt=geo.margin_right_pt + artwork_offset,
+    )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(out_path), pagesize=(geo.width_pt, geo.height_pt))
     cursor_y = geo.height_pt - geo.margin_top_pt
     if header_path and header_path.exists():
-        drawn = _draw_image_top(c, header_path, geo, cursor_y, header_cfg.get("max_height_in", 1.1))
+        drawn = _draw_image_top(
+            c, header_path, artwork_geo, cursor_y, header_cfg.get("max_height_in", 1.1)
+        )
         cursor_y -= drawn + masthead_gap
 
     if cover_cfg.get("date_line", True):
         p = _paragraph(today_long, font_name, base_size, color)
         w, h = p.wrap(geo.content_width_pt, 1_000_000)
-        p.drawOn(c, text_left, cursor_y - h)
+        p.drawOn(c, geo.margin_left_pt, cursor_y - h)
         cursor_y -= h + masthead_gap
 
     addr_lines = [donor.addressee, *donor.address_lines, f"{donor.city}, {donor.state} {donor.zip}"]
@@ -682,7 +689,7 @@ def build_cover_letter_pdf(
         ),
     )
     w, h = p.wrap(geo.content_width_pt, 1_000_000)
-    p.drawOn(c, text_left, cursor_y - h)
+    p.drawOn(c, geo.margin_left_pt, cursor_y - h)
     text_bottom = cursor_y - h
     cursor_y -= h + masthead_gap
 
@@ -697,7 +704,7 @@ def build_cover_letter_pdf(
         cursor_y -= height
         if cursor_y < content_bottom:
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
-        paragraph.drawOn(c, text_left, cursor_y)
+        paragraph.drawOn(c, geo.margin_left_pt, cursor_y)
         text_bottom = cursor_y
 
     def draw_cover_blocks(text: str, size: float) -> None:
@@ -713,9 +720,8 @@ def build_cover_letter_pdf(
     draw_cover_blocks(rendered_cover_body, base_size)
 
     signature_path = manifest.block_path("signature.txt").with_suffix(".png")
-    signature_geo = replace(geo, margin_left_pt=text_left)
     signature_height = _draw_image_top(
-        c, signature_path, signature_geo, cursor_y, _SIGNATURE_MAX_HEIGHT_IN, "left"
+        c, signature_path, geo, cursor_y, _SIGNATURE_MAX_HEIGHT_IN, "left"
     )
     if signature_height:
         cursor_y -= signature_height
@@ -736,7 +742,12 @@ def build_cover_letter_pdf(
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
         footer_top = min(footer_top, text_bottom - footer_gap)
         _draw_image_top(
-            c, footer_path, geo, footer_top, footer_max_height, footer_cfg.get("align", "center")
+            c,
+            footer_path,
+            artwork_geo,
+            footer_top,
+            footer_max_height,
+            footer_cfg.get("align", "center"),
         )
 
     c.showPage()
