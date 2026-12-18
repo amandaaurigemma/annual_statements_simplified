@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from pathlib import Path
 
@@ -648,9 +648,13 @@ def build_cover_letter_pdf(
         if footer_path
         else 0.0
     )
+    footer_gap = 8
     footer_top = geo.margin_bottom_pt + footer_height
-    content_bottom = footer_top + 8 if footer_height else footer_top
-    masthead_gap = 6
+    # Let the footer use the lower page margin when a donor's address wraps.
+    min_footer_top = min(geo.margin_bottom_pt, _in(0.25)) + footer_height
+    content_bottom = min_footer_top + footer_gap if footer_height else geo.margin_bottom_pt
+    masthead_gap = 12
+    text_left = geo.margin_left_pt + _in(0.25)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(out_path), pagesize=(geo.width_pt, geo.height_pt))
@@ -662,7 +666,7 @@ def build_cover_letter_pdf(
     if cover_cfg.get("date_line", True):
         p = _paragraph(today_long, font_name, base_size, color)
         w, h = p.wrap(geo.content_width_pt, 1_000_000)
-        p.drawOn(c, geo.margin_left_pt, cursor_y - h)
+        p.drawOn(c, text_left, cursor_y - h)
         cursor_y -= h + masthead_gap
 
     addr_lines = [donor.addressee, *donor.address_lines, f"{donor.city}, {donor.state} {donor.zip}"]
@@ -678,13 +682,14 @@ def build_cover_letter_pdf(
         ),
     )
     w, h = p.wrap(geo.content_width_pt, 1_000_000)
-    p.drawOn(c, geo.margin_left_pt, cursor_y - h)
+    p.drawOn(c, text_left, cursor_y - h)
+    text_bottom = cursor_y - h
     cursor_y -= h + masthead_gap
 
     paragraph_gap = style.get("spacing", {}).get("paragraph_gap_pt", 6) + 2
 
     def draw_cover_text(text: str, size: float, *, bullet: bool = False) -> None:
-        nonlocal cursor_y
+        nonlocal cursor_y, text_bottom
         paragraph = _paragraph(
             text, font_name, size, color, bullet=bullet, leading=base_size * LEADING_FACTOR
         )
@@ -692,7 +697,8 @@ def build_cover_letter_pdf(
         cursor_y -= height
         if cursor_y < content_bottom:
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
-        paragraph.drawOn(c, geo.margin_left_pt, cursor_y)
+        paragraph.drawOn(c, text_left, cursor_y)
+        text_bottom = cursor_y
 
     def draw_cover_blocks(text: str, size: float) -> None:
         nonlocal cursor_y
@@ -707,13 +713,15 @@ def build_cover_letter_pdf(
     draw_cover_blocks(rendered_cover_body, base_size)
 
     signature_path = manifest.block_path("signature.txt").with_suffix(".png")
+    signature_geo = replace(geo, margin_left_pt=text_left)
     signature_height = _draw_image_top(
-        c, signature_path, geo, cursor_y, _SIGNATURE_MAX_HEIGHT_IN, "left"
+        c, signature_path, signature_geo, cursor_y, _SIGNATURE_MAX_HEIGHT_IN, "left"
     )
     if signature_height:
         cursor_y -= signature_height
         if cursor_y < content_bottom:
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
+        text_bottom = cursor_y
         cursor_y -= paragraph_gap
 
     signature = escape(manifest.cover_signature())
@@ -724,6 +732,9 @@ def build_cover_letter_pdf(
     draw_cover_blocks(rendered_postscript, base_size - 1)
 
     if footer_path and footer_height:
+        if text_bottom < content_bottom:
+            raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
+        footer_top = min(footer_top, text_bottom - footer_gap)
         _draw_image_top(
             c, footer_path, geo, footer_top, footer_max_height, footer_cfg.get("align", "center")
         )
