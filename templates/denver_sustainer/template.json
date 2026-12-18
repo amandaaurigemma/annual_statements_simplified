@@ -33,6 +33,8 @@
     "align": "center"
   },
   "blocks": {
+    "cover_letter.txt": "../shared/denver/cover_letter.txt",
+    "cover_letter_ps.txt": "../shared/denver/cover_letter_ps.txt",
     "signature.txt": "../shared/denver/signature.txt",
     "statement_closing.txt": "../shared/statement_closing.txt"
   },

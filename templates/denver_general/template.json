@@ -9,6 +9,8 @@
   "header_image": { "file": "../shared/header.png", "max_height_in": 1.1, "align": "center" },
   "footer_image": { "file": "../shared/denver/footer.jpg", "max_height_in": 0.8, "align": "center" },
   "blocks": {
+    "cover_letter.txt": "../shared/denver/cover_letter.txt",
+    "cover_letter_ps.txt": "../shared/denver/cover_letter_ps.txt",
     "signature.txt": "../shared/denver/signature.txt",
     "statement_closing.txt": "../shared/statement_closing.txt"
   },

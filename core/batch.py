@@ -9,6 +9,7 @@ import shutil
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
+from html import escape
 from pathlib import Path
 from typing import Callable
 from uuid import uuid4
@@ -25,7 +26,7 @@ from core.persistence import (
     update_batch_status,
     update_history_status,
 )
-from core.templates import TemplateManifest, get_template, render
+from core.templates import TemplateManifest, cover_letter_blocks, get_template, render
 from core.utils import (
     DeliveryMethod,
     DeliveryState,
@@ -166,31 +167,57 @@ def create_batches(
 # Generation and review
 
 
+def _cover_letter_html(text: str) -> str:
+    blocks = []
+    for is_list, lines in cover_letter_blocks(text):
+        if is_list:
+            items = "".join(f"<li>{line}</li>" for line in lines)
+            blocks.append(f"<ul>{items}</ul>")
+        else:
+            blocks.append("<p>" + "<br/>".join(lines) + "</p>")
+    return "\n".join(blocks)
+
+
+def _cover_signature_html(manifest: TemplateManifest) -> str:
+    signature = _cover_letter_html(escape(manifest.cover_signature()))
+    image_url = manifest.raw.get("cover_letter", {}).get("signature_image", {}).get("email_url")
+    if image_url:
+        image = (
+            f'<p><img src="{escape(image_url)}" alt="" '
+            'style="max-width: 192px; max-height: 48px;"></p>'
+        )
+        return image + signature
+    return signature
+
+
 def _render_blocks_for(ctx: BatchContext, donor: Donor) -> dict[str, str]:
     manifest = ctx.template_manifest
     fields = ctx.field_maps[donor.row_index]
     intro = render(manifest.read_block("statement_intro.txt"), fields).output
     closing = render(manifest.read_block("statement_closing.txt"), fields).output
     cover_body = render(manifest.read_block("cover_letter.txt"), fields).output
+    postscript = ""
+    if ctx.batch.delivery == DeliveryMethod.MAIL:
+        postscript = render(manifest.read_block("cover_letter_ps.txt"), fields).output
     email_subject = (
         render(manifest.read_block("email_subject.txt"), fields).output.replace("\n", " ").strip()
     )
 
-    cover_html = (
-        "<p>"
-        + cover_body.replace("\r\n", "\n").replace("\n\n", "</p><p>").replace("\n", "<br/>")
-        + "</p>"
-    )
     body_fields = dict(fields)
-    body_fields["Cover Letter"] = cover_html
+    body_fields["Cover Letter"] = _cover_letter_html(cover_body)
+    body_fields["Cover Letter Signature"] = _cover_signature_html(manifest)
     email_body_html = render(
-        manifest.read_block("email_body.html"), body_fields, html_context=True
+        manifest.read_block("email_body.html"),
+        body_fields,
+        html_context=True,
+        trusted_html_fields=frozenset({"Cover Letter", "Cover Letter Signature"}),
     ).output
 
     return {
         "intro": intro,
         "closing": closing,
         "cover_body": cover_body,
+        "cover_postscript": postscript,
         "email_subject": email_subject,
         "email_body_html": email_body_html,
     }
@@ -234,6 +261,7 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
             fonts_dir,
             today_long,
             out_dir,
+            rendered_postscript=rendered["cover_postscript"],
         )
         record.pdf_path = pdf_path
         if record.status not in (RecordStatus.SKIPPED, RecordStatus.REMOVED):

@@ -4,8 +4,9 @@ import json
 import re
 from dataclasses import dataclass, field
 from html import escape as _html_escape
+from itertools import groupby
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Iterator, Mapping
 
 from core.utils import (
     TemplateError,
@@ -82,10 +83,11 @@ def _resolve_placeholder(raw: str, fields: Mapping[str, str], unknown: list[str]
 
 
 def _substitute_placeholders(
-    text: str, fields: Mapping[str, str], unknown: list[str], escape: Callable[[str], str]
+    text: str, fields: Mapping[str, str], unknown: list[str], escape: Callable[[str, str], str]
 ) -> str:
     def _sub(m: re.Match) -> str:
-        return escape(_resolve_placeholder(m.group(1), fields, unknown))
+        raw = m.group(1)
+        return escape(raw, _resolve_placeholder(raw, fields, unknown))
 
     return _PLACEHOLDER_RE.sub(_sub, text)
 
@@ -123,7 +125,11 @@ def _find_matching(text: str) -> tuple[int | None, int, int]:
 
 
 def _process(
-    text: str, fields: Mapping[str, str], depth: int, unknown: list[str], escape: Callable[[str], str]
+    text: str,
+    fields: Mapping[str, str],
+    depth: int,
+    unknown: list[str],
+    escape: Callable[[str, str], str],
 ) -> str:
     m = _IF_OPEN_RE.search(text)
     if not m:
@@ -160,15 +166,32 @@ def render(
     strict: bool = False,
     html_context: bool = False,
     plain_text: bool = False,
+    trusted_html_fields: frozenset[str] = frozenset(),
 ) -> RenderResult:
     prepared = text.replace("\\{{", _LITERAL_BRACE_TOKEN)
     unknown: list[str] = []
-    escape = str if plain_text else _html_escape if html_context else _escape_pdf_text
+
+    def escape(raw: str, value: str) -> str:
+        if plain_text:
+            return value
+        if html_context:
+            return value if raw.strip() in trusted_html_fields else _html_escape(value)
+        return _escape_pdf_text(value)
+
     output = _process(prepared, fields, 0, unknown, escape)
     output = output.replace(_LITERAL_BRACE_TOKEN, "{{")
     if strict and unknown:
         raise TemplateError(f"Unknown template field(s): {sorted(set(unknown))}")
     return RenderResult(output=output, unknown_fields=unknown)
+
+
+def cover_letter_blocks(text: str) -> Iterator[tuple[bool, list[str]]]:
+    """Group template text into paragraphs and runs of '- ' list items."""
+    for paragraph in re.split(r"\n[^\S\n]*\n", text.replace("\r\n", "\n").strip()):
+        if not paragraph.strip():
+            continue
+        for is_list, lines in groupby(paragraph.split("\n"), lambda line: line.startswith("- ")):
+            yield is_list, [line[2:] if is_list else line for line in lines]
 
 
 # Template manifests
@@ -195,6 +218,11 @@ class TemplateManifest:
     def read_block(self, filename: str) -> str:
         path = self.block_path(filename)
         return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def cover_signature(self) -> str:
+        return self.read_block("signature.txt").strip() or "\n".join(
+            self.raw.get("cover_letter", {}).get("signature_block", [])
+        )
 
 
 def _validate_colors(raw: dict, manifest_id: str) -> None:
@@ -227,6 +255,9 @@ def _validate_assets(raw: dict, dir_path: Path, manifest_id: str) -> None:
     for block, file_rel in raw.get("blocks", {}).items():
         if not (dir_path / file_rel).is_file():
             raise TemplateError(f"Template {manifest_id}: missing file {file_rel!r} for {block}")
+    signature_file = raw.get("cover_letter", {}).get("signature_image", {}).get("file")
+    if signature_file and not (dir_path / signature_file).is_file():
+        raise TemplateError(f"Template {manifest_id}: missing signature image {signature_file!r}")
 
 
 _SYNTHETIC_DONOR_FIELDS = {
@@ -277,6 +308,7 @@ def validate_manifest_strict(manifest: TemplateManifest) -> None:
         "statement_intro.txt",
         "statement_closing.txt",
         "cover_letter.txt",
+        "cover_letter_ps.txt",
         "email_subject.txt",
     ):
         text = manifest.read_block(block_file)
@@ -286,6 +318,7 @@ def validate_manifest_strict(manifest: TemplateManifest) -> None:
     if body:
         fields = dict(_SYNTHETIC_DONOR_FIELDS)
         fields["Cover Letter"] = "<p>Sample</p>"
+        fields["Cover Letter Signature"] = "<p>Sample Signer</p>"
         render(body, fields, strict=True, html_context=True)
 
 

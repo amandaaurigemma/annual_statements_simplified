@@ -18,8 +18,14 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.models import Donor, Gift, LayoutResult
-from core.templates import TemplateManifest
-from core.utils import LEADING_FACTOR, POINTS_PER_INCH, format_currency, format_mm_dd_yyyy
+from core.templates import TemplateManifest, cover_letter_blocks
+from core.utils import (
+    LEADING_FACTOR,
+    POINTS_PER_INCH,
+    TemplateError,
+    format_currency,
+    format_mm_dd_yyyy,
+)
 
 # Page layout
 
@@ -290,7 +296,7 @@ def _draw_image_top(
 
 
 def _paragraph(
-    text: str, font_name: str, size: float, color: str, align: str = "left"
+    text: str, font_name: str, size: float, color: str, align: str = "left", *, bullet: bool = False
 ) -> Paragraph:
     align_map = {"left": 0, "center": 1, "right": 2, "justify": 4}
     style = ParagraphStyle(
@@ -300,9 +306,12 @@ def _paragraph(
         leading=size * LEADING_FACTOR,
         textColor=HexColor(color),
         alignment=align_map.get(align, 0),
+        leftIndent=14 if bullet else 0,
+        bulletFontName=font_name,
+        bulletFontSize=size,
     )
     xml_text = text.replace("\r\n", "\n").replace("\n", "<br/>")
-    return Paragraph(xml_text, style)
+    return Paragraph(xml_text, style, bulletText="•" if bullet else None)
 
 
 def _build_gift_table_rows(gifts: tuple[Gift, ...], labels: dict) -> list[list[str]]:
@@ -614,6 +623,8 @@ def build_cover_letter_pdf(
     fonts_dir: Path,
     today_long: str,
     out_path: Path,
+    *,
+    rendered_postscript: str = "",
 ) -> Path:
     font_name = _resolve_font(manifest, fonts_dir)
     geo = _page_geometry(manifest)
@@ -644,7 +655,7 @@ def build_cover_letter_pdf(
         cursor_y -= h + 12
 
     addr_lines = [donor.addressee, *donor.address_lines, f"{donor.city}, {donor.state} {donor.zip}"]
-    addr_text = "<br/>".join(addr_lines)
+    addr_text = "<br/>".join(escape(line) for line in addr_lines)
     p = Paragraph(
         addr_text,
         ParagraphStyle(
@@ -659,19 +670,46 @@ def build_cover_letter_pdf(
     p.drawOn(c, geo.margin_left_pt, cursor_y - h)
     cursor_y -= h + 12
 
-    if rendered_cover_body.strip():
-        p = _paragraph(rendered_cover_body, font_name, base_size, color)
-        w, h = p.wrap(geo.content_width_pt, 1_000_000)
-        p.drawOn(c, geo.margin_left_pt, cursor_y - h)
-        cursor_y -= h + 12
+    paragraph_gap = style.get("spacing", {}).get("paragraph_gap_pt", 6)
 
-    signature = escape(manifest.read_block("signature.txt").strip())
-    if not signature:
-        signature = "\n".join(cover_cfg.get("signature_block", []))
+    def draw_cover_text(text: str, *, bullet: bool = False) -> None:
+        nonlocal cursor_y
+        paragraph = _paragraph(text, font_name, base_size, color, bullet=bullet)
+        _, height = paragraph.wrap(geo.content_width_pt, 1_000_000)
+        cursor_y -= height
+        if cursor_y < geo.margin_bottom_pt:
+            raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
+        paragraph.drawOn(c, geo.margin_left_pt, cursor_y)
+
+    def draw_cover_blocks(text: str) -> None:
+        nonlocal cursor_y
+        for is_list, lines in cover_letter_blocks(text):
+            if is_list:
+                for line in lines:
+                    draw_cover_text(line, bullet=True)
+            else:
+                draw_cover_text("\n".join(lines))
+            cursor_y -= paragraph_gap
+
+    draw_cover_blocks(rendered_cover_body)
+
+    signature_file = cover_cfg.get("signature_image", {}).get("file")
+    if signature_file:
+        image = ImageReader(str(manifest.asset_path(signature_file)))
+        width, height = image.getSize()
+        scale = min(_in(2.0) / width, _in(0.5) / height, geo.content_width_pt / width)
+        cursor_y -= height * scale
+        if cursor_y < geo.margin_bottom_pt:
+            raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
+        c.drawImage(image, geo.margin_left_pt, cursor_y, width * scale, height * scale, mask="auto")
+        cursor_y -= paragraph_gap
+
+    signature = escape(manifest.cover_signature())
     if signature:
-        p = _paragraph(signature, font_name, base_size, color)
-        w, h = p.wrap(geo.content_width_pt, 1_000_000)
-        p.drawOn(c, geo.margin_left_pt, cursor_y - h)
+        draw_cover_text(signature)
+        cursor_y -= paragraph_gap
+
+    draw_cover_blocks(rendered_postscript)
 
     c.showPage()
     c.save()
@@ -687,6 +725,8 @@ def build_record_pdf(
     fonts_dir: Path,
     today_long: str,
     out_dir: Path,
+    *,
+    rendered_postscript: str = "",
 ) -> Path:
     statement_path = build_statement_pdf(
         donor, rendered_intro, rendered_closing, manifest, fonts_dir, out_dir / "statement.pdf"
@@ -695,7 +735,13 @@ def build_record_pdf(
         return statement_path
 
     cover_path = build_cover_letter_pdf(
-        donor, rendered_cover_body, manifest, fonts_dir, today_long, out_dir / "cover.pdf"
+        donor,
+        rendered_cover_body,
+        manifest,
+        fonts_dir,
+        today_long,
+        out_dir / "cover.pdf",
+        rendered_postscript=rendered_postscript,
     )
     merged_path = out_dir / "record.pdf"
     writer = PdfWriter()
