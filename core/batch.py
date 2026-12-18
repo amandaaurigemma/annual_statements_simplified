@@ -180,11 +180,11 @@ def _cover_letter_html(text: str) -> str:
 
 def _cover_signature_html(manifest: TemplateManifest) -> str:
     signature = _cover_letter_html(escape(manifest.cover_signature()))
-    image_url = manifest.raw.get("cover_letter", {}).get("signature_image", {}).get("email_url")
+    image_url = manifest.raw.get("cover_letter", {}).get("signature_image_url")
     if image_url:
         image = (
-            f'<p><img src="{escape(image_url)}" alt="" '
-            'style="max-width: 192px; max-height: 48px;"></p>'
+            f'<p><img src="{escape(image_url)}" alt="" height="48" '
+            'style="max-width: 192px; height: 48px;"></p>'
         )
         return image + signature
     return signature

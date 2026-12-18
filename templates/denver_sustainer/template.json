@@ -76,18 +76,7 @@
       "w": 9.5,
       "h": 4.125
     },
-    "print_return_address": true,
-    "return_address_lines": [
-      "Food Bank of the Rockies",
-      "[REVIEW: street]",
-      "[REVIEW: city, state zip]"
-    ],
-    "return_pos_in": {
-      "x": 0.45,
-      "y": 0.4
-    },
     "recipient_pos_in": {
-      "x": 3.9,
       "y": 1.9
     },
     "font_size": 10.5
@@ -106,7 +95,8 @@
   },
   "cover_letter": {
     "enabled": true,
-    "date_line": true
+    "date_line": true,
+    "signature_image_url": "https://raw.githubusercontent.com/amandaaurigemma/annual_statements_simplified/f93314ba2f67e6849d7af50646dc3be17ebc675b/templates/shared/denver/signature.png"
   },
   "gifts": {
     "sort_by_date": false

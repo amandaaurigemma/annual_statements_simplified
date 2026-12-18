@@ -255,9 +255,6 @@ def _validate_assets(raw: dict, dir_path: Path, manifest_id: str) -> None:
     for block, file_rel in raw.get("blocks", {}).items():
         if not (dir_path / file_rel).is_file():
             raise TemplateError(f"Template {manifest_id}: missing file {file_rel!r} for {block}")
-    signature_file = raw.get("cover_letter", {}).get("signature_image", {}).get("file")
-    if signature_file and not (dir_path / signature_file).is_file():
-        raise TemplateError(f"Template {manifest_id}: missing signature image {signature_file!r}")
 
 
 _SYNTHETIC_DONOR_FIELDS = {

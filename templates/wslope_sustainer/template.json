@@ -74,18 +74,7 @@
       "w": 9.5,
       "h": 4.125
     },
-    "print_return_address": true,
-    "return_address_lines": [
-      "Food Bank of the Rockies",
-      "[REVIEW: street]",
-      "[REVIEW: city, state zip]"
-    ],
-    "return_pos_in": {
-      "x": 0.45,
-      "y": 0.4
-    },
     "recipient_pos_in": {
-      "x": 3.9,
       "y": 1.9
     },
     "font_size": 10.5

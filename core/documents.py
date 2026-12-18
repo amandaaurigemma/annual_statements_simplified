@@ -31,6 +31,7 @@ from core.utils import (
 
 
 _ALIGN_MAP = {"left": 0, "center": 1, "right": 2, "justify": 4}
+_SIGNATURE_MAX_HEIGHT_IN = 0.5
 
 
 def _safe_font_name(font_name: str) -> str:
@@ -113,14 +114,9 @@ def split_table_height(
 ) -> tuple[float, int, int]:
     left_rows = math.ceil(n_rows / 2)
     right_rows = n_rows - left_rows
-    row_h = _row_height(font_size, row_pad_pt)
-    header_h = row_h
-    left_h = header_h + left_rows * row_h
-    right_h = (header_h + right_rows * row_h) if right_rows > 0 else 0.0
-    body_h = max(left_h, right_h)
-    if show_totals:
-        body_h += row_h
-    return body_h, left_rows, right_rows
+    left_h = single_table_height(left_rows, font_size, row_pad_pt, show_totals=False)
+    right_h = single_table_height(right_rows, font_size, row_pad_pt, show_totals=show_totals)
+    return max(left_h, right_h), left_rows, right_rows
 
 
 @dataclass(frozen=True)
@@ -278,7 +274,12 @@ def _page_geometry(manifest: TemplateManifest) -> PageGeometry:
 
 
 def _draw_image_top(
-    c: canvas.Canvas, image_path: Path, geo: PageGeometry, top_y: float, max_height_in: float
+    c: canvas.Canvas,
+    image_path: Path,
+    geo: PageGeometry,
+    top_y: float,
+    max_height_in: float,
+    align: str = "center",
 ) -> float:
     if not image_path.exists():
         return 0.0
@@ -289,7 +290,9 @@ def _draw_image_top(
     if w > geo.content_width_pt:
         w = geo.content_width_pt
         h = w * (img_h / img_w)
-    x = geo.margin_left_pt + (geo.content_width_pt - w) / 2
+    remaining_width = geo.content_width_pt - w
+    offset = {"center": remaining_width / 2, "right": remaining_width}.get(align, 0)
+    x = geo.margin_left_pt + offset
     y = top_y - h
     c.drawImage(reader, x, y, width=w, height=h, preserveAspectRatio=True, mask="auto")
     return h
@@ -298,14 +301,13 @@ def _draw_image_top(
 def _paragraph(
     text: str, font_name: str, size: float, color: str, align: str = "left", *, bullet: bool = False
 ) -> Paragraph:
-    align_map = {"left": 0, "center": 1, "right": 2, "justify": 4}
     style = ParagraphStyle(
         "body",
         fontName=font_name,
         fontSize=size,
         leading=size * LEADING_FACTOR,
         textColor=HexColor(color),
-        alignment=align_map.get(align, 0),
+        alignment=_ALIGN_MAP.get(align, 0),
         leftIndent=14 if bullet else 0,
         bulletFontName=font_name,
         bulletFontSize=size,
@@ -429,14 +431,19 @@ def build_statement_pdf(
         base_size,
         style.get("text_align", {}).get("intro", "left"),
     )
+    signature_path = manifest.block_path("signature.txt").with_suffix(".png")
+    signature_h = measure_image_height(
+        signature_path, _SIGNATURE_MAX_HEIGHT_IN, geo.content_width_pt
+    )
     signature = escape(manifest.read_block("signature.txt").strip())
+    closing_align = style.get("text_align", {}).get("closing", "left")
     closing_text = "\n\n".join(block for block in (signature, rendered_closing.strip()) if block)
     closing_h = measure_paragraph_height(
         closing_text,
         geo.content_width_pt,
         font_name,
         base_size,
-        style.get("text_align", {}).get("closing", "left"),
+        closing_align,
     )
     ira_footnote_text = style.get("ira_footnote", "") if donor.has_ira else ""
     ira_h = (
@@ -452,7 +459,7 @@ def build_statement_pdf(
         header_h,
         footer_h,
         intro_h,
-        closing_h,
+        closing_h + signature_h,
         ira_h,
         block_gap,
         table_gap,
@@ -541,25 +548,9 @@ def build_statement_pdf(
                 layout.row_pad_pt,
                 gift_cfg,
                 col_fracs,
-                None,
+                sub_totals_row,
             )
-            body_h = max(h_left, h_right)
-            cursor_y -= body_h
-            if sub_totals_row:
-                h_tot = _draw_table(
-                    c,
-                    [],
-                    geo.margin_left_pt,
-                    cursor_y,
-                    geo.content_width_pt,
-                    layout.font_size,
-                    layout.row_pad_pt,
-                    gift_cfg,
-                    col_fracs,
-                    sub_totals_row,
-                )
-                cursor_y -= h_tot
-            cursor_y -= table_gap
+            cursor_y -= max(h_left, h_right) + table_gap
         else:
             h = _draw_table(
                 c,
@@ -581,14 +572,13 @@ def build_statement_pdf(
             p.drawOn(c, geo.margin_left_pt, cursor_y - h)
             cursor_y -= h + block_gap
 
-        if is_last and closing_text:
-            p = _paragraph(
-                closing_text,
-                font_name,
-                base_size,
-                color,
-                style.get("text_align", {}).get("closing", "left"),
+        if is_last and signature_h:
+            cursor_y -= _draw_image_top(
+                c, signature_path, geo, cursor_y, _SIGNATURE_MAX_HEIGHT_IN, closing_align
             )
+
+        if is_last and closing_text:
+            p = _paragraph(closing_text, font_name, base_size, color, closing_align)
             w, h = p.wrap(geo.content_width_pt, 1_000_000)
             p.drawOn(c, geo.margin_left_pt, cursor_y - h)
 
@@ -693,15 +683,14 @@ def build_cover_letter_pdf(
 
     draw_cover_blocks(rendered_cover_body)
 
-    signature_file = cover_cfg.get("signature_image", {}).get("file")
-    if signature_file:
-        image = ImageReader(str(manifest.asset_path(signature_file)))
-        width, height = image.getSize()
-        scale = min(_in(2.0) / width, _in(0.5) / height, geo.content_width_pt / width)
-        cursor_y -= height * scale
+    signature_path = manifest.block_path("signature.txt").with_suffix(".png")
+    signature_height = _draw_image_top(
+        c, signature_path, geo, cursor_y, _SIGNATURE_MAX_HEIGHT_IN, "left"
+    )
+    if signature_height:
+        cursor_y -= signature_height
         if cursor_y < geo.margin_bottom_pt:
             raise TemplateError(f"Template {manifest.id}: cover letter exceeds one page")
-        c.drawImage(image, geo.margin_left_pt, cursor_y, width * scale, height * scale, mask="auto")
         cursor_y -= paragraph_gap
 
     signature = escape(manifest.cover_signature())
@@ -761,30 +750,13 @@ def build_envelope_page(
     c.setPageSize((w_pt, h_pt))
     font_size = envelope_cfg.get("font_size", 10.5)
 
-    if envelope_cfg.get("print_return_address", True):
-        pos = envelope_cfg.get("return_pos_in", {"x": 0.45, "y": 0.4})
-        lines = envelope_cfg.get("return_address_lines", [])
-        text = "<br/>".join(lines)
-        p = Paragraph(
-            text,
-            ParagraphStyle(
-                "ret", fontName=font_name, fontSize=font_size, leading=font_size * LEADING_FACTOR
-            ),
-        )
-        pw, ph = p.wrap(_in(3.5), 1_000_000)
-        p.drawOn(c, _in(pos["x"]), h_pt - _in(pos["y"]) - ph)
-
-    rpos = envelope_cfg.get("recipient_pos_in", {"x": 3.9, "y": 1.9})
-    lines = [donor.addressee, *donor.address_lines, f"{donor.city}, {donor.state} {donor.zip}"]
-    text = "<br/>".join(lines)
-    p = Paragraph(
-        text,
-        ParagraphStyle(
-            "rec", fontName=font_name, fontSize=font_size, leading=font_size * LEADING_FACTOR
-        ),
-    )
-    pw, ph = p.wrap(_in(4.5), 1_000_000)
-    p.drawOn(c, _in(rpos["x"]), h_pt - _in(rpos["y"]) - ph)
+    top_in = envelope_cfg.get("recipient_pos_in", {}).get("y", 1.9)
+    lines = (donor.addressee, *donor.address_lines, f"{donor.city}, {donor.state} {donor.zip}")
+    text = "\n".join(escape(line) for line in lines)
+    p = _paragraph(text, font_name, font_size, "#000000", "center")
+    width = min(_in(4.5), w_pt)
+    _, height = p.wrap(width, 1_000_000)
+    p.drawOn(c, (w_pt - width) / 2, h_pt - _in(top_in) - height)
     c.showPage()
 
 
