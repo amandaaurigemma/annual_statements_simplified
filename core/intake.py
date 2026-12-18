@@ -11,7 +11,7 @@ from typing import Callable
 import pandas as pd
 
 from core.config import AppConfig, CsvSchema
-from core.models import Donor, Gift, HistoryHit, Warning_
+from core.models import WORKPLACE_GIVING_WITHOUT_INDIVIDUAL, Donor, Gift, HistoryHit, Warning_
 from core.utils import CsvError, DateParseError, DeliveryMethod, parse_date, parse_money
 
 # CSV ingestion
@@ -159,6 +159,8 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
                     receipt_amount=receipt_amount,
                     reference=reference,
                     is_ira=is_ira,
+                    constituent_code=row.get(fields.get("constituent_code", ""), "").strip(),
+                    fund_category=row.get(fields.get("fund_category", ""), "").strip(),
                 )
             )
 
@@ -314,6 +316,13 @@ def validate(
 
         if not donor.gifts:
             report._add(row_index, Warning_("W-NOGIFT", "warning", "Donor has zero gifts"))
+
+        workplace_gifts = [gift for gift in donor.gifts if gift.is_workplace_giving]
+        if workplace_gifts and not any(gift.is_individual for gift in workplace_gifts):
+            report._add(
+                row_index,
+                Warning_("W-WORKPLACE", "warning", WORKPLACE_GIVING_WITHOUT_INDIVIDUAL),
+            )
 
         occurrences = upload_counts[donor.constituent_id]
         if occurrences > 1:
