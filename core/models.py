@@ -8,6 +8,19 @@ from typing import Literal
 
 from core.utils import DeliveryMethod, DeliveryState, RecordStatus
 
+# Edit this list to change which constituent codes count as individual giving.
+INDIVIDUAL_CONSTITUENT_CODES = [
+    "Individual",
+    "Volunteer",
+    "Staff",
+    "Board",
+    "Donor Advised Fund",
+]
+
+WORKPLACE_GIVING_WITHOUT_INDIVIDUAL = (
+    "Workplace Giving gifts have no individual constituent code. Check the gift columns in the CSV."
+)
+
 
 @dataclass(frozen=True)
 class Gift:
@@ -17,6 +30,19 @@ class Gift:
     receipt_amount: Decimal
     reference: str
     is_ira: bool
+    constituent_code: str = ""
+    fund_category: str = ""
+
+    @property
+    def is_workplace_giving(self) -> bool:
+        return self.fund_category.casefold() == "workplace giving"
+
+    @property
+    def is_individual(self) -> bool:
+        return any(
+            self.constituent_code.casefold() == code.casefold()
+            for code in INDIVIDUAL_CONSTITUENT_CODES
+        )
 
 
 @dataclass(frozen=True)
