@@ -55,6 +55,10 @@ internal host address from an operator workstation. See the
 - `templates/` contains four starter templates. Edit the common header and
   statement tax language in `templates/shared/`. Edit each region's footer
   and signature in `templates/shared/denver/` or `templates/shared/wslope/`.
+  Place a `signature.png` next to each region's `signature.txt`, with the
+  signer's name and title on separate lines in the text file. Statement and
+  cover letter PDFs place the image above those lines. If the PNG is absent,
+  the PDFs use the text alone.
   Fill in all `[REVIEW: ...]` copy before sending statements. For templates
   that request Carlito, place `Carlito-Regular.ttf`, `Carlito-Bold.ttf`, and
   `Carlito-Italic.ttf` in `assets/fonts/`. The app uses Helvetica when those
@@ -198,11 +202,10 @@ name includes the primary addressee before sending a donor batch.
    file path. The app stores the approved package and returns the same payload
    and job IDs on subsequent downloads. It excludes the batch from desktop
    sending once the handoff is prepared.
-3. In **Email Queue**, open **Record a result from the SharePoint ledger**.
-   Match each exact job ID and record **Accepted for sending** or **Needs
-   review**. Investigate missing or uncertain ledger entries in the flow run
-   history and the sending mailbox before recording acceptance or approving
-   any replacement send.
+3. Check each exact job ID in the SharePoint ledger for **Accepted for sending**
+   or **Needs review**. The app shows the handoff as prepared. Investigate
+   missing or uncertain ledger entries in the flow run history and the sending
+   mailbox before approving any replacement send.
 
 [SharePoint connector](https://learn.microsoft.com/en-us/connectors/sharepointonline/) ·
 [Office 365 Outlook connector](https://learn.microsoft.com/en-us/connectors/office365/)

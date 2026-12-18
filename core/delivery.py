@@ -214,20 +214,3 @@ def prepare_export(db: Database, batch_id: str) -> bytes:
             (EmailQueueStatus.HANDOFF_PREPARED.value, batch_id, EmailQueueStatus.STAGED.value),
         )
         return payload
-
-
-def record_result(db: Database, batch_id: str, queue_id: int, status: EmailQueueStatus) -> bool:
-    if status not in (EmailQueueStatus.FLOW_ACCEPTED, EmailQueueStatus.FLOW_REVIEW):
-        raise ValueError("Select an accepted or needs-review result.")
-    result = db.execute(
-        """UPDATE email_queue SET status = ?
-           WHERE batch_id = ? AND id = ? AND status IN (?, ?)""",
-        (
-            status.value,
-            batch_id,
-            queue_id,
-            EmailQueueStatus.HANDOFF_PREPARED.value,
-            EmailQueueStatus.FLOW_REVIEW.value,
-        ),
-    )
-    return result.rowcount == 1
