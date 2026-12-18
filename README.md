@@ -65,6 +65,37 @@ internal host address from an operator workstation. See the
   files are absent.
   See the [template author guide](docs/TEMPLATES.md).
 
+### Write a cover letter
+
+Both Denver templates use `templates/shared/denver/cover_letter.txt`. Edit each
+Western Slope template's own `cover_letter.txt`. The same formatting works in the
+PDF cover page and the email body.
+
+```text
+Dear {{Salutation|default:Friend}},
+
+<b>Thank you for helping our neighbors.</b>
+
+Thanks to your generosity:
+- First point, with <b>optional bold text</b>.
+- Second point.
+
+With gratitude,
+```
+
+Use `<b>...</b>` around bold text and start each bullet with `- `. Put each
+bullet on one source line and use a blank line to start a new paragraph.
+
+Put Denver's mailed P.S. in `templates/shared/denver/cover_letter_ps.txt`,
+starting with `P.S.`. For Western Slope, add `cover_letter_ps.txt` to the
+template folder. The P.S. appears below the signer in mailed PDFs.
+
+To show the signature in an email, include `{{Cover Letter Signature}}` after
+`{{Cover Letter}}` in `email_body.html`. It uses the name and title from
+`signature.txt` and the hosted HTTPS image set in
+`cover_letter.signature_image_url`. When replacing the signer's artwork,
+update the region's `signature.png` for PDFs and the image URL for email.
+
 To generate the optional operator passcode hash without putting the passcode
 in shell history, run this with your Python interpreter.
 
