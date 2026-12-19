@@ -35,8 +35,8 @@
   "blocks": {
     "cover_letter_ps.txt": "../shared/cover_letter_ps.txt",
     "email_body.html": "../shared/email_body.html",
-    "email_statement_intro.txt": "../shared/email_statement_intro.txt",
-    "email_statement_summary.txt": "../shared/email_statement_summary.txt",
+    "statement_intro.txt": "../shared/statement_intro.txt",
+    "statement_summary.txt": "../shared/statement_summary.txt",
     "cover_letter.txt": "../shared/denver/cover_letter.txt",
     "signature.txt": "../shared/denver/signature.txt",
     "statement_closing.txt": "../shared/statement_closing.txt"

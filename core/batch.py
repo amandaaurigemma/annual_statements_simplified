@@ -168,29 +168,27 @@ def create_batches(
 
 def _render_blocks_for(ctx: BatchContext, donor: Donor) -> dict[str, str]:
     manifest = ctx.template_manifest
-    fields = ctx.field_maps[donor.row_index]
-    closing = render(manifest.read_block("statement_closing.txt"), fields).output
+    fields = {
+        **ctx.field_maps[donor.row_index],
+        "Workplace Giving": "yes" if any(gift.is_workplace_giving for gift in donor.gifts) else "",
+    }
+    statement = {
+        "intro": render(manifest.read_block("statement_intro.txt"), fields).output.strip(),
+        "closing": render(manifest.read_block("statement_closing.txt"), fields).output,
+        "summary": render(manifest.read_block("statement_summary.txt"), fields).output.strip(),
+    }
     if ctx.batch.delivery == DeliveryMethod.MAIL:
         return {
-            "intro": render(manifest.read_block("statement_intro.txt"), fields).output,
-            "closing": closing,
+            **statement,
             "cover_body": render(manifest.read_block("cover_letter.txt"), fields).output,
             "cover_postscript": render(manifest.read_block("cover_letter_ps.txt"), fields).output,
         }
 
-    summary_fields = {
-        **fields,
-        "Workplace Giving": "yes" if any(gift.is_workplace_giving for gift in donor.gifts) else "",
-    }
     email_subject = (
         render(manifest.read_block("email_subject.txt"), fields).output.replace("\n", " ").strip()
     )
     return {
-        "intro": render(manifest.read_block("email_statement_intro.txt"), fields).output.strip(),
-        "closing": closing,
-        "email_summary": render(
-            manifest.read_block("email_statement_summary.txt"), summary_fields
-        ).output.strip(),
+        **statement,
         "email_subject": email_subject,
         "email_body_html": render(
             manifest.read_block("email_body.html"), fields, html_context=True
@@ -237,7 +235,8 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
             out_dir,
             statement_year=ctx.batch.statement_year,
             rendered_postscript=rendered.get("cover_postscript", ""),
-            rendered_email_summary=rendered.get("email_summary"),
+            rendered_summary=rendered["summary"],
+            delivery=ctx.batch.delivery,
         )
         record.pdf_path = pdf_path
         if record.status not in (RecordStatus.SKIPPED, RecordStatus.REMOVED):

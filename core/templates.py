@@ -308,10 +308,9 @@ def validate_manifest_strict(manifest: TemplateManifest) -> None:
     for block_file in (
         "statement_intro.txt",
         "statement_closing.txt",
+        "statement_summary.txt",
         "cover_letter.txt",
         "cover_letter_ps.txt",
-        "email_statement_intro.txt",
-        "email_statement_summary.txt",
         "email_subject.txt",
     ):
         text = manifest.read_block(block_file)
