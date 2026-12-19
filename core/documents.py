@@ -637,8 +637,8 @@ def build_statement_pdf(
     impact_height = 0.0
     if workplace_sections:
         impact = _paragraph(
-            f"Your total {statement_year} impact across {len(donor.gifts)} gifts: "
-            f"{format_currency(donor.total_amount)}",
+            f"Your total {statement_year} impact across <b>{len(donor.gifts)}</b> gifts: "
+            f"<b>{format_currency(donor.total_amount)}</b>.",
             font_name,
             base_size,
             color,
