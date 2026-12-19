@@ -261,6 +261,7 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
             fonts_dir,
             today_long,
             out_dir,
+            statement_year=ctx.batch.statement_year,
             rendered_postscript=rendered["cover_postscript"],
         )
         record.pdf_path = pdf_path
