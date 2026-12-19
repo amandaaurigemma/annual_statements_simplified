@@ -160,7 +160,7 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
                     reference=reference,
                     is_ira=is_ira,
                     constituent_code=row.get(fields.get("constituent_code", ""), "").strip(),
-                    fund_category=row.get(fields.get("fund_category", ""), "").strip(),
+                    fund_id=row.get(fields.get("fund_id", ""), "").strip(),
                 )
             )
 

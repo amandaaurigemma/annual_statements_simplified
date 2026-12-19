@@ -31,11 +31,11 @@ class Gift:
     reference: str
     is_ira: bool
     constituent_code: str = ""
-    fund_category: str = ""
+    fund_id: str = ""
 
     @property
     def is_workplace_giving(self) -> bool:
-        return self.fund_category.casefold() == "workplace giving"
+        return "work" in self.fund_id.casefold()
 
     @property
     def is_individual(self) -> bool:

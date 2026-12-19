@@ -13,7 +13,7 @@
     "pattern_fields": {
       "date": "Gift Date", "amount": "Gift Amount",
       "receipt": "Receipt Amount", "reference": "Reference",
-      "constituent_code": "Constituent Code", "fund_category": "Fund 1 Fund Category"
+      "constituent_code": "Constituent Code", "fund_id": "Fund 1 Fund ID"
     },
     "index_regex": "^Gifts\\s+(?P<idx>\\d+)\\s+(?P<base>.+)$",
     "max_groups": 400
