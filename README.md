@@ -234,7 +234,7 @@ name includes the primary addressee before sending a donor batch.
    JSON to the restricted SharePoint library and run the flow with its
    SharePoint file path. The app stores the package and returns the same
    payload and job IDs on subsequent downloads. You can also download it
-   from **Email Queue** after finishing the run. Preparing the handoff
+   from **History → Email delivery** after finishing the run. Preparing the handoff
    excludes the batch from Outlook delivery.
 3. Check each exact job ID in the SharePoint ledger for **Accepted for sending**
    or **Needs review**. The app shows the handoff as prepared. Investigate

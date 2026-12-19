@@ -11,7 +11,6 @@ from app import (
     get_config,
     init_session,
     render_history,
-    render_queue,
     render_run,
     render_settings,
     render_status,
@@ -47,7 +46,6 @@ if not _passcode_gate():
 
 pages = [
     st.Page(render_run, title="Statement Run", url_path="run", default=True),
-    st.Page(render_queue, title="Email Queue", url_path="queue"),
     st.Page(render_history, title="History", url_path="history"),
     st.Page(render_settings, title="Settings", url_path="settings"),
     st.Page(render_status, title="Status", url_path="status"),

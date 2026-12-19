@@ -397,7 +397,7 @@ def _render_email_delivery(ctx: BatchContext, db: Database) -> None:
     if sys.platform == "win32" and st.button("Stage for Outlook", disabled=not items):
         staged = stage_emails(ctx)
         stage_records(db, batch_id, staged)
-        st.success("Open Email Queue to continue with Outlook.")
+        st.success("Open History → Email delivery to continue with Outlook.")
 
 
 def _stage_done() -> None:
@@ -429,11 +429,7 @@ def _render_power_automate_download(batch_id: str, payload: bytes) -> None:
     )
 
 
-def render_queue() -> None:
-    config = get_config()
-    db = get_db()
-    st.title("Email Queue")
-
+def _render_email_history(db: Database) -> None:
     batch_ids = sorted(
         {row["batch_id"] for row in db.query("SELECT DISTINCT batch_id FROM email_queue")}
     )
@@ -441,7 +437,8 @@ def render_queue() -> None:
         st.info("No email batches yet. Use the Deliver step in Statement Run to create a package.")
         return
 
-    batch_id = st.selectbox("Batch", batch_ids)
+    config = get_config()
+    batch_id = st.selectbox("Email batch", batch_ids)
     counts = queue_counts(db, batch_id)
     st.write(counts)
 
@@ -574,6 +571,9 @@ def render_history() -> None:
             )
         else:
             st.info("No history for this Constituent ID.")
+
+    with st.expander("Email delivery"):
+        _render_email_history(db)
 
 
 # Settings
