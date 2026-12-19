@@ -67,8 +67,8 @@ internal host address from an operator workstation. See the
 
 ### Write a cover letter
 
-Both Denver templates use `templates/shared/denver/cover_letter.txt`. Edit each
-Western Slope template's own `cover_letter.txt`. The cover letter is part of
+Each region's general and sustainer templates use the `cover_letter.txt` in
+their regional folder under `templates/shared/`. The cover letter is part of
 the mailed PDF.
 
 ```text
@@ -89,10 +89,11 @@ bullet on one source line and use a blank line to start a new paragraph.
 Edit `templates/shared/cover_letter_ps.txt` to update the P.S. that appears
 below the signer on all mailed cover letters.
 
-Edit `templates/shared/email_body.html` to update the email message. Each
-email includes one PDF attachment with the giving summary and regional
-signature. If the emailed giving summary exceeds the space on one page,
-generation reports a record error.
+Edit `email_body.html` in the regional folder under `templates/shared/` to
+update the email message or its hosted signature image. The `{{Signature}}`
+merge field uses the name and title from the regional `signature.txt`. Each
+email includes one PDF attachment with the giving summary. If the emailed
+giving summary exceeds the space on one page, generation reports a record error.
 
 Both delivery methods use `statement_intro.txt` and `statement_summary.txt`
 from `templates/shared/` for the greeting and giving totals. The mailed

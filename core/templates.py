@@ -318,7 +318,8 @@ def validate_manifest_strict(manifest: TemplateManifest) -> None:
             render(text, _SYNTHETIC_DONOR_FIELDS, strict=True)
     body = manifest.read_block("email_body.html")
     if body:
-        render(body, _SYNTHETIC_DONOR_FIELDS, strict=True, html_context=True)
+        fields = {**_SYNTHETIC_DONOR_FIELDS, "Signature": "Test Signer"}
+        render(body, fields, strict=True, html_context=True)
 
 
 def discover_templates(templates_dir: Path) -> list[TemplateManifest]:

@@ -33,8 +33,9 @@
     "align": "center"
   },
   "blocks": {
+    "cover_letter.txt": "../shared/wslope/cover_letter.txt",
     "cover_letter_ps.txt": "../shared/cover_letter_ps.txt",
-    "email_body.html": "../shared/email_body.html",
+    "email_body.html": "../shared/wslope/email_body.html",
     "statement_intro.txt": "../shared/statement_intro.txt",
     "statement_summary.txt": "../shared/statement_summary.txt",
     "signature.txt": "../shared/wslope/signature.txt",
@@ -96,7 +97,8 @@
   },
   "cover_letter": {
     "enabled": true,
-    "date_line": true
+    "date_line": true,
+    "header_image": "../shared/cover_header.png"
   },
   "gifts": {
     "sort_by_date": false

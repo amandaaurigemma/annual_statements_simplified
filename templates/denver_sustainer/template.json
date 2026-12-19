@@ -34,7 +34,7 @@
   },
   "blocks": {
     "cover_letter_ps.txt": "../shared/cover_letter_ps.txt",
-    "email_body.html": "../shared/email_body.html",
+    "email_body.html": "../shared/denver/email_body.html",
     "statement_intro.txt": "../shared/statement_intro.txt",
     "statement_summary.txt": "../shared/statement_summary.txt",
     "cover_letter.txt": "../shared/denver/cover_letter.txt",

@@ -9,6 +9,7 @@ import shutil
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
+from html import escape
 from pathlib import Path
 from typing import Callable
 from uuid import uuid4
@@ -187,11 +188,15 @@ def _render_blocks_for(ctx: BatchContext, donor: Donor) -> dict[str, str]:
     email_subject = (
         render(manifest.read_block("email_subject.txt"), fields).output.replace("\n", " ").strip()
     )
+    signature_html = "<br>".join(escape(line) for line in manifest.cover_signature().splitlines())
     return {
         **statement,
         "email_subject": email_subject,
         "email_body_html": render(
-            manifest.read_block("email_body.html"), fields, html_context=True
+            manifest.read_block("email_body.html"),
+            {**fields, "Signature": signature_html},
+            html_context=True,
+            trusted_html_fields=frozenset({"Signature"}),
         ).output,
     }
 
