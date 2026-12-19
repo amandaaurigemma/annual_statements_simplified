@@ -7,7 +7,7 @@ The app stores its history and batch files locally.
 
 Include **Donor Annual Statement Type** in the export. The app creates a batch
 for each delivery type present, using `Mailed` for print files and `Emailed`
-for email staging. An upload with emailed statements also needs the **Email
+for email delivery. An upload with emailed statements also needs the **Email
 Address** column. Correct blank or unexpected statement types in the CSV before
 uploading it again.
 
@@ -48,7 +48,7 @@ internal host address from an operator workstation. See the
 - `config/app_config.json` controls email send mode, mailbox delegation,
   throttle and retry timing, preview resolution, and backup retention.
   The Settings page can update send mode, throttle, and preview resolution.
-  Set send mode to `send` to approve a new Power Automate handoff. Use `draft`
+  Set send mode to `send` to create a Power Automate package. Use `draft`
   to save messages in classic Outlook Drafts on Windows.
 - `config/csv_schema.json` maps app fields to the column headers in the
   Raiser's Edge export.
@@ -227,15 +227,15 @@ After setting up or changing the attachment mapping, run a fresh sample
 batch addressed to yourself. Open the received PDF and confirm that the file
 name includes the primary addressee before sending a donor batch.
 
-1. Generate and review the statements in the app, then select **Stage emails
-   for review**. In **Email Queue**, select the batch, open **Send Now with
-   Power Automate**, confirm that you reviewed the recipients and statements,
-   and select **Confirm and prepare handoff**.
-2. Select **Download approved email package**. Upload the generated JSON to
-   the restricted SharePoint library and run the flow with its SharePoint
-   file path. The app stores the approved package and returns the same payload
-   and job IDs on subsequent downloads. It excludes the batch from desktop
-   sending once the handoff is prepared.
+1. Generate and review the statements, then select **Continue to Deliver**.
+   Under **Emailed**, select **Create Power Automate package**. This is the
+   same page where you generate print files for a mailed batch.
+2. Select **Download Power Automate package** on the Deliver page. Upload the
+   JSON to the restricted SharePoint library and run the flow with its
+   SharePoint file path. The app stores the package and returns the same
+   payload and job IDs on subsequent downloads. You can also download it
+   from **Email Queue** after finishing the run. Preparing the handoff
+   excludes the batch from Outlook delivery.
 3. Check each exact job ID in the SharePoint ledger for **Accepted for sending**
    or **Needs review**. The app shows the handoff as prepared. Investigate
    missing or uncertain ledger entries in the flow run history and the sending

@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+from sqlite3 import Connection
 from uuid import NAMESPACE_URL, uuid5
 
 from core.persistence import Database
@@ -12,6 +13,11 @@ from core.utils import EmailQueueStatus, utc_iso
 
 
 def stage_records(db: Database, batch_id: str, items: list[dict]) -> None:
+    with db.write_transaction() as conn:
+        _stage_records(conn, batch_id, items)
+
+
+def _stage_records(conn: Connection, batch_id: str, items: list[dict]) -> None:
     now = utc_iso()
     rows = [
         (
@@ -30,7 +36,7 @@ def stage_records(db: Database, batch_id: str, items: list[dict]) -> None:
         )
         for item in items
     ]
-    db.executemany(
+    conn.executemany(
         """INSERT INTO email_queue
            (batch_id, row_index, constituent_id, to_address, from_on_behalf, subject,
             body_html, attachment_path, attachment_name, status, staged_at_utc)
@@ -160,13 +166,18 @@ def get_export(db: Database, batch_id: str) -> bytes | None:
     return row["payload"] if row else None
 
 
-def prepare_export(db: Database, batch_id: str) -> bytes:
+def prepare_export(db: Database, batch_id: str, items: list[dict] | None = None) -> bytes:
     with db.write_transaction() as conn:
         existing = conn.execute(
             "SELECT payload FROM power_automate_exports WHERE batch_id = ?", (batch_id,)
         ).fetchone()
         if existing:
             return existing["payload"]
+
+        if items is not None:
+            if not items:
+                raise ValueError("No emails are ready to package.")
+            _stage_records(conn, batch_id, items)
 
         rows = conn.execute(
             "SELECT * FROM email_queue WHERE batch_id = ? ORDER BY id", (batch_id,)
@@ -176,12 +187,15 @@ def prepare_export(db: Database, batch_id: str) -> bytes:
             row["status"] not in (EmailQueueStatus.STAGED.value, EmailQueueStatus.CANCELLED.value)
             for row in rows
         ):
-            raise ValueError("Use a batch containing only staged or cancelled emails.")
+            raise ValueError("Packaging requires unsent emails that have not been queued for Outlook.")
+        if items is not None:
+            included_rows = {item["row_index"] for item in items}
+            if any(row["row_index"] not in included_rows for row in staged):
+                raise ValueError("The Outlook queue contains emails outside the current selection.")
 
         jobs = []
         size = 0
         for row in staged:
-
             with Path(row["attachment_path"]).open("rb") as attachment:
                 pdf = attachment.read(MAX_EXPORT_BYTES - size + 1)
             if not pdf.startswith(b"%PDF-"):

@@ -400,11 +400,11 @@ def build_email_attachment_name(ctx: BatchContext, donor: Donor) -> str:
     return _sanitize_attachment_name(render(pattern, fields, plain_text=True).output)
 
 
-def stage_emails(ctx: BatchContext) -> list[dict]:
+def build_email_items(ctx: BatchContext) -> list[dict]:
     if ctx.batch.delivery != DeliveryMethod.EMAIL:
-        raise ValueError("Email staging requires an emailed statement batch.")
+        raise ValueError("Email delivery requires an emailed statement batch.")
 
-    staged = []
+    items = []
     for row_index in sorted(ctx.records):
         record = ctx.records[row_index]
         if record.status != RecordStatus.INCLUDED or not record.pdf_path:
@@ -414,7 +414,7 @@ def stage_emails(ctx: BatchContext) -> list[dict]:
             continue
         rendered = ctx.rendered_blocks.get(row_index) or _render_blocks_for(ctx, donor)
         rendered = _apply_overrides(rendered, record.overrides)
-        staged.append(
+        items.append(
             {
                 "row_index": row_index,
                 "constituent_id": donor.constituent_id,
@@ -425,9 +425,15 @@ def stage_emails(ctx: BatchContext) -> list[dict]:
                 "attachment_name": build_email_attachment_name(ctx, donor),
             }
         )
-        record.delivery_state = DeliveryState.STAGED
+    return items
+
+
+def stage_emails(ctx: BatchContext) -> list[dict]:
+    items = build_email_items(ctx)
+    for item in items:
+        ctx.records[item["row_index"]].delivery_state = DeliveryState.STAGED
     write_manifest(ctx)
-    return staged
+    return items
 
 
 def finalize(ctx: BatchContext, db: Database | None = None) -> None:
