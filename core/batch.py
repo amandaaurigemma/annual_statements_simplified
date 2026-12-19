@@ -26,7 +26,7 @@ from core.persistence import (
     update_batch_status,
     update_history_status,
 )
-from core.templates import TemplateManifest, cover_letter_blocks, get_template, render
+from core.templates import TemplateManifest, get_template, render
 from core.utils import (
     DeliveryMethod,
     DeliveryState,
@@ -167,59 +167,37 @@ def create_batches(
 # Generation and review
 
 
-def _cover_letter_html(text: str) -> str:
-    blocks = []
-    for is_list, lines in cover_letter_blocks(text):
-        if is_list:
-            items = "".join(f"<li>{line}</li>" for line in lines)
-            blocks.append(f"<ul>{items}</ul>")
-        else:
-            blocks.append("<p>" + "<br/>".join(lines) + "</p>")
-    return "\n".join(blocks)
-
-
-def _cover_signature_html(manifest: TemplateManifest) -> str:
-    signature = _cover_letter_html(escape(manifest.cover_signature()))
-    image_url = manifest.raw.get("cover_letter", {}).get("signature_image_url")
-    if image_url:
-        image = (
-            f'<p><img src="{escape(image_url)}" alt="" height="48" '
-            'style="max-width: 192px; height: 48px;"></p>'
-        )
-        return image + signature
-    return signature
-
-
 def _render_blocks_for(ctx: BatchContext, donor: Donor) -> dict[str, str]:
     manifest = ctx.template_manifest
-    fields = ctx.field_maps[donor.row_index]
-    intro = render(manifest.read_block("statement_intro.txt"), fields).output
-    closing = render(manifest.read_block("statement_closing.txt"), fields).output
-    cover_body = render(manifest.read_block("cover_letter.txt"), fields).output
-    postscript = ""
+    fields = {
+        **ctx.field_maps[donor.row_index],
+        "Workplace Giving": "yes" if any(gift.is_workplace_giving for gift in donor.gifts) else "",
+    }
+    statement = {
+        "intro": render(manifest.read_block("statement_intro.txt"), fields).output.strip(),
+        "closing": render(manifest.read_block("statement_closing.txt"), fields).output,
+        "summary": render(manifest.read_block("statement_summary.txt"), fields).output.strip(),
+    }
     if ctx.batch.delivery == DeliveryMethod.MAIL:
-        postscript = render(manifest.read_block("cover_letter_ps.txt"), fields).output
+        return {
+            **statement,
+            "cover_body": render(manifest.read_block("cover_letter.txt"), fields).output,
+            "cover_postscript": render(manifest.read_block("cover_letter_ps.txt"), fields).output,
+        }
+
     email_subject = (
         render(manifest.read_block("email_subject.txt"), fields).output.replace("\n", " ").strip()
     )
-
-    body_fields = dict(fields)
-    body_fields["Cover Letter"] = _cover_letter_html(cover_body)
-    body_fields["Cover Letter Signature"] = _cover_signature_html(manifest)
-    email_body_html = render(
-        manifest.read_block("email_body.html"),
-        body_fields,
-        html_context=True,
-        trusted_html_fields=frozenset({"Cover Letter", "Cover Letter Signature"}),
-    ).output
-
+    signature_html = "<br>".join(escape(line) for line in manifest.cover_signature().splitlines())
     return {
-        "intro": intro,
-        "closing": closing,
-        "cover_body": cover_body,
-        "cover_postscript": postscript,
+        **statement,
         "email_subject": email_subject,
-        "email_body_html": email_body_html,
+        "email_body_html": render(
+            manifest.read_block("email_body.html"),
+            {**fields, "Signature": signature_html},
+            html_context=True,
+            trusted_html_fields=frozenset({"Signature"}),
+        ).output,
     }
 
 
@@ -251,18 +229,19 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
 
     try:
         out_dir = _record_dir(ctx, donor)
-        today_long = format_long(now_local(ctx.config.timezone).date())
         pdf_path = build_record_pdf(
             donor,
             rendered["intro"],
             rendered["closing"],
-            rendered["cover_body"],
+            rendered.get("cover_body", ""),
             ctx.template_manifest,
             fonts_dir,
-            today_long,
+            format_long(now_local(ctx.config.timezone).date()),
             out_dir,
             statement_year=ctx.batch.statement_year,
-            rendered_postscript=rendered["cover_postscript"],
+            rendered_postscript=rendered.get("cover_postscript", ""),
+            rendered_summary=rendered["summary"],
+            delivery=ctx.batch.delivery,
         )
         record.pdf_path = pdf_path
         if record.status not in (RecordStatus.SKIPPED, RecordStatus.REMOVED):
@@ -273,6 +252,7 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
                 db, ctx.batch.batch_id, donor, ctx.template_manifest.id, ctx.batch.delivery
             )
     except Exception as exc:
+        record.pdf_path = None
         record.status = RecordStatus.ERROR
         record.error_message = str(exc)
 

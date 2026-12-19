@@ -1,0 +1,22 @@
+Dear {{Salutation|default:Friend}},
+
+Every day, neighbors across our community turn to us when their next meal is uncertain, and it is supporters like you who make sure we can provide them with the nutritious and familiar foods they need to thrive. Your support put fresh produce, dairy, protein, and pantry staples on kitchen tables across our region.
+
+<b>Thank you for helping our neighbors. Your kindness and generosity had an extraordinary impact.</b>
+
+Thanks to your generosity, in 2026:
+- You helped provide more than 85 million pounds of nourishing food, including fresh produce, across our region — enough for 71 million meals.
+- You ensured that 383,079 neighbors, 21% of whom were kids, had access to nutritious food.
+- You supported families across 150,000 square miles, the largest food bank distribution area in the contiguous United States.
+
+Food insecurity rates remain at a more than 10-year high in Colorado, with 1 in 8 adults and 1 in 5 children experiencing hunger. Your contributions helped ensure each of them was met with dignity, care, and nourishment whenever they needed it.
+
+Enclosed is a summary of your {{Statement Year}} giving. A few helpful notes:
+- The “receipt amount” represents the value of your gift minus any goods or services you may have received.
+- Gifts made through Donor Advised Funds (DAFs) or Colorado Gives Day appear with a $0 receipt amount because they were receipted through those entities.
+- This report includes donations made through DAFs, IRAs, and similar giving channels, but does not include stock gifts.
+- Some third-party donations (e.g., workplace giving, United Way, Facebook, Network For Good) may not appear because these gifts are receipted by the organization that processed your donation.
+
+Thank you for helping our neighbors. We cannot do this work without you.
+
+With gratitude,
