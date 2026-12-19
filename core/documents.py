@@ -365,11 +365,12 @@ def _gift_table(
         heading = _paragraph(title, "Helvetica-Bold", font_size, "#1a1a1a")
         all_rows.insert(0, [heading, "", ""])
     table = Table(all_rows, colWidths=col_widths, repeatRows=2 if title else 0)
+    grid_color = HexColor(style.get("grid_color", "#c9c9c9"))
     commands = [
         ("FONTSIZE", (0, 0), (-1, -1), font_size),
         ("TOPPADDING", (0, 0), (-1, -1), row_pad_pt),
         ("BOTTOMPADDING", (0, 0), (-1, -1), row_pad_pt),
-        ("GRID", (0, 0), (-1, -1), 0.5, HexColor(style.get("grid_color", "#c9c9c9"))),
+        ("GRID", (0, header_index), (-1, -1), 0.5, grid_color),
         ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
     ]
     if title:
@@ -426,7 +427,10 @@ def _workplace_gift_sections(
         return []
 
     directed = tuple(gift for gift in workplace if gift.is_individual)
+    other = tuple(gift for gift in gifts if not gift.is_workplace_giving)
     if not directed:
+        if other:
+            return [[("All Other Giving", other)], [("Matching Gift from Company", workplace)]]
         raise ValueError(WORKPLACE_GIVING_WITHOUT_INDIVIDUAL)
 
     workplace_sections = [("Directed via Workplace Giving", directed)]
@@ -435,7 +439,6 @@ def _workplace_gift_sections(
         workplace_sections.append(("Matching Gift from Company", matching))
 
     sections = [workplace_sections]
-    other = tuple(gift for gift in gifts if not gift.is_workplace_giving)
     if other:
         sections.append([("All Other Giving", other)])
     return sections
@@ -536,6 +539,8 @@ def build_statement_pdf(
     manifest: TemplateManifest,
     fonts_dir: Path,
     out_path: Path,
+    *,
+    statement_year: int,
 ) -> Path:
     workplace_sections = _workplace_gift_sections(donor.gifts)
     font_name = _resolve_font(manifest, fonts_dir)
@@ -628,10 +633,20 @@ def build_statement_pdf(
         f"Statement continued — {escape(donor.addressee)}", font_name, base_size, color
     )
     grouped_pages = []
+    impact = None
+    impact_height = 0.0
     if workplace_sections:
+        impact = _paragraph(
+            f"Your total {statement_year} impact across {len(donor.gifts)} gifts: "
+            f"{format_currency(donor.total_amount)}",
+            font_name,
+            base_size,
+            color,
+        )
+        _, impact_height = impact.wrap(geo.content_width_pt, 1_000_000)
         _, continuation_h = continuation_heading.wrap(geo.content_width_pt, 1_000_000)
         page_height = geo.height_pt - geo.margin_top_pt - geo.margin_bottom_pt
-        ending_height = footer_h + closing_h + signature_h + table_gap
+        ending_height = footer_h + closing_h + signature_h + table_gap + impact_height + block_gap
         if ira_footnote_text:
             ending_height += ira_h + block_gap
         first_page_height = page_height - ending_height
@@ -752,6 +767,10 @@ def build_statement_pdf(
                 sub_totals_row if is_last else None,
             )
             cursor_y -= h + table_gap
+
+        if is_last and impact is not None:
+            impact.drawOn(c, geo.margin_left_pt, cursor_y - impact_height)
+            cursor_y -= impact_height + block_gap
 
         if is_last and ira_footnote_text:
             p = _paragraph(ira_footnote_text, font_name, base_size - 1, color)
@@ -949,10 +968,17 @@ def build_record_pdf(
     today_long: str,
     out_dir: Path,
     *,
+    statement_year: int,
     rendered_postscript: str = "",
 ) -> Path:
     statement_path = build_statement_pdf(
-        donor, rendered_intro, rendered_closing, manifest, fonts_dir, out_dir / "statement.pdf"
+        donor,
+        rendered_intro,
+        rendered_closing,
+        manifest,
+        fonts_dir,
+        out_dir / "statement.pdf",
+        statement_year=statement_year,
     )
     if not manifest.raw.get("cover_letter", {}).get("enabled", True):
         return statement_path
