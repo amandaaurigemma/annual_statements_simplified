@@ -269,6 +269,7 @@ _SYNTHETIC_DONOR_FIELDS = {
     "Gift Count": "1",
     "Today": "01/01/2026",
     "City State Zip": "Denver, CO 80202",
+    "Workplace Giving": "yes",
 }
 
 
@@ -309,6 +310,8 @@ def validate_manifest_strict(manifest: TemplateManifest) -> None:
         "statement_closing.txt",
         "cover_letter.txt",
         "cover_letter_ps.txt",
+        "email_statement_intro.txt",
+        "email_statement_summary.txt",
         "email_subject.txt",
     ):
         text = manifest.read_block(block_file)
@@ -316,10 +319,7 @@ def validate_manifest_strict(manifest: TemplateManifest) -> None:
             render(text, _SYNTHETIC_DONOR_FIELDS, strict=True)
     body = manifest.read_block("email_body.html")
     if body:
-        fields = dict(_SYNTHETIC_DONOR_FIELDS)
-        fields["Cover Letter"] = "<p>Sample</p>"
-        fields["Cover Letter Signature"] = "<p>Sample Signer</p>"
-        render(body, fields, strict=True, html_context=True)
+        render(body, _SYNTHETIC_DONOR_FIELDS, strict=True, html_context=True)
 
 
 def discover_templates(templates_dir: Path) -> list[TemplateManifest]:

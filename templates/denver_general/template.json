@@ -9,8 +9,11 @@
   "header_image": { "file": "../shared/header.png", "max_height_in": 1.1, "align": "center" },
   "footer_image": { "file": "../shared/denver/footer.jpg", "max_height_in": 0.8, "align": "center" },
   "blocks": {
+    "cover_letter_ps.txt": "../shared/cover_letter_ps.txt",
+    "email_body.html": "../shared/email_body.html",
+    "email_statement_intro.txt": "../shared/email_statement_intro.txt",
+    "email_statement_summary.txt": "../shared/email_statement_summary.txt",
     "cover_letter.txt": "../shared/denver/cover_letter.txt",
-    "cover_letter_ps.txt": "../shared/denver/cover_letter_ps.txt",
     "signature.txt": "../shared/denver/signature.txt",
     "statement_closing.txt": "../shared/statement_closing.txt"
   },
@@ -33,14 +36,12 @@
   },
   "window_envelope": { "enabled": false, "address_pos_in": { "x": 0.9, "y": 2.0 }, "address_width_in": 3.6 },
   "email": {
-    "attachment_name_pattern": "{{Statement Year}} Giving Statement - {{Addressee}}.pdf",
-    "include_cover_as_body": true
+    "attachment_name_pattern": "{{Statement Year}} Giving Statement - {{Addressee}}.pdf"
   },
   "cover_letter": {
     "enabled": true,
     "date_line": true,
-    "header_image": "../shared/cover_header.png",
-    "signature_image_url": "https://raw.githubusercontent.com/amandaaurigemma/annual_statements_simplified/f93314ba2f67e6849d7af50646dc3be17ebc675b/templates/shared/denver/signature.png"
+    "header_image": "../shared/cover_header.png"
   },
   "gifts": { "sort_by_date": false }
 }

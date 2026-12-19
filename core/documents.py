@@ -461,6 +461,8 @@ def _grouped_gift_pages(
     params: FitParams,
     style: dict,
     col_fracs: tuple[float, float, float],
+    *,
+    single_page: bool = False,
 ) -> list[list[_GiftTablePlacement]]:
     gutter = style.get("split_divider", {}).get("gutter_pt", 14)
     labels = style.get("header_labels", {})
@@ -496,6 +498,9 @@ def _grouped_gift_pages(
             page, remaining = _place_grouped_gift_tables(bands, first_page_height, table_gap)
             if not remaining:
                 return [page]
+
+    if single_page:
+        raise TemplateError("The giving summary cannot fit on one page.")
 
     pages = [page]
     while remaining:
@@ -541,8 +546,10 @@ def build_statement_pdf(
     out_path: Path,
     *,
     statement_year: int,
+    rendered_email_summary: str | None = None,
 ) -> Path:
     workplace_sections = _workplace_gift_sections(donor.gifts)
+    is_email = rendered_email_summary is not None
     font_name = _resolve_font(manifest, fonts_dir)
     geo = _page_geometry(manifest)
     style = manifest.raw
@@ -562,7 +569,9 @@ def build_statement_pdf(
         cols.get("receipt_frac", 0.37),
     )
 
-    header_path = manifest.asset_path(header_cfg["file"]) if header_cfg.get("file") else None
+    header_path = (
+        manifest.asset_path(header_cfg["file"]) if header_cfg.get("file") and not is_email else None
+    )
     footer_path = manifest.asset_path(footer_cfg["file"]) if footer_cfg.get("file") else None
     header_h = (
         measure_image_height(
@@ -592,7 +601,11 @@ def build_statement_pdf(
     )
     signature = escape(manifest.read_block("signature.txt").strip())
     closing_align = style.get("text_align", {}).get("closing", "left")
-    closing_text = "\n\n".join(block for block in (signature, rendered_closing.strip()) if block)
+    closing_text = (
+        signature
+        if is_email
+        else "\n\n".join(block for block in (signature, rendered_closing.strip()) if block)
+    )
     closing_h = measure_paragraph_height(
         closing_text,
         geo.content_width_pt,
@@ -601,11 +614,38 @@ def build_statement_pdf(
         closing_align,
     )
     ira_footnote_text = style.get("ira_footnote", "") if donor.has_ira else ""
-    ira_h = (
-        measure_paragraph_height(ira_footnote_text, geo.content_width_pt, font_name, base_size - 1)
-        if ira_footnote_text
-        else 0.0
-    )
+    ira_footnote = None
+    ira_h = 0.0
+    if ira_footnote_text:
+        ira_footnote = _paragraph(ira_footnote_text, font_name, base_size - 1, color)
+        _, ira_h = ira_footnote.wrap(geo.content_width_pt, 1_000_000)
+
+    tax_paragraph = None
+    tax_height = 0.0
+    if is_email and rendered_closing.strip():
+        tax_paragraph = _paragraph(
+            rendered_closing.strip(), font_name, base_size - 2, color, "center"
+        )
+        _, tax_height = tax_paragraph.wrap(geo.content_width_pt, 1_000_000)
+        closing_h += block_gap + tax_height
+    if is_email and footer_h:
+        closing_h += block_gap
+
+    summary_text = rendered_email_summary
+    if workplace_sections and not is_email:
+        summary_text = (
+            f"Your total {statement_year} impact across <b>{len(donor.gifts)}</b> gifts: "
+            f"<b>{format_currency(donor.total_amount)}</b>."
+        )
+    summary = None
+    summary_height = 0.0
+    if summary_text:
+        summary = _paragraph(summary_text, font_name, base_size, color)
+        _, summary_height = summary.wrap(geo.content_width_pt, 1_000_000)
+        closing_h += summary_height + block_gap
+    after_table = [(summary, summary_height), (ira_footnote, ira_h)]
+    if is_email:
+        after_table.reverse()
 
     avail = available_height(
         geo.height_pt,
@@ -629,25 +669,18 @@ def build_statement_pdf(
         show_totals=gift_cfg.get("show_totals", True),
     )
     layout: LayoutResult = fit_gift_table(len(donor.gifts), avail, params)
+    empty_text = gift_cfg.get("empty_text", "No gifts recorded.").replace(
+        "{{Statement Year}}", str(statement_year)
+    )
     continuation_heading = _paragraph(
         f"Statement continued — {escape(donor.addressee)}", font_name, base_size, color
     )
     grouped_pages = []
-    impact = None
-    impact_height = 0.0
     if workplace_sections:
-        impact = _paragraph(
-            f"Your total {statement_year} impact across <b>{len(donor.gifts)}</b> gifts: "
-            f"<b>{format_currency(donor.total_amount)}</b>.",
-            font_name,
-            base_size,
-            color,
-        )
-        _, impact_height = impact.wrap(geo.content_width_pt, 1_000_000)
         _, continuation_h = continuation_heading.wrap(geo.content_width_pt, 1_000_000)
         page_height = geo.height_pt - geo.margin_top_pt - geo.margin_bottom_pt
-        ending_height = footer_h + closing_h + signature_h + table_gap + impact_height + block_gap
-        if ira_footnote_text:
+        ending_height = footer_h + closing_h + signature_h + table_gap
+        if ira_footnote is not None:
             ending_height += ira_h + block_gap
         first_page_height = page_height - ending_height
         if header_path:
@@ -663,7 +696,15 @@ def build_statement_pdf(
             params,
             gift_cfg,
             col_fracs,
+            single_page=is_email,
         )
+    elif is_email:
+        if layout.mode == "overflow" or (
+            not donor.gifts
+            and measure_paragraph_height(empty_text, geo.content_width_pt, font_name, base_size)
+            > avail
+        ):
+            raise TemplateError("The giving summary cannot fit on one page.")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(out_path), pagesize=(geo.width_pt, geo.height_pt))
@@ -717,7 +758,6 @@ def build_statement_pdf(
             if grouped_tables:
                 cursor_y -= max(p.top_offset + p.height for p in grouped_tables) + table_gap
         elif not rows_slice or len(rows_slice) <= 1:
-            empty_text = gift_cfg.get("empty_text", "No gifts recorded.")
             p = _paragraph(empty_text, font_name, base_size, color)
             w, h = p.wrap(geo.content_width_pt, 1_000_000)
             p.drawOn(c, geo.margin_left_pt, cursor_y - h)
@@ -768,15 +808,11 @@ def build_statement_pdf(
             )
             cursor_y -= h + table_gap
 
-        if is_last and impact is not None:
-            impact.drawOn(c, geo.margin_left_pt, cursor_y - impact_height)
-            cursor_y -= impact_height + block_gap
-
-        if is_last and ira_footnote_text:
-            p = _paragraph(ira_footnote_text, font_name, base_size - 1, color)
-            w, h = p.wrap(geo.content_width_pt, 1_000_000)
-            p.drawOn(c, geo.margin_left_pt, cursor_y - h)
-            cursor_y -= h + block_gap
+        if is_last:
+            for paragraph, height in after_table:
+                if paragraph is not None:
+                    paragraph.drawOn(c, geo.margin_left_pt, cursor_y - height)
+                    cursor_y -= height + block_gap
 
         if is_last and signature_h:
             cursor_y -= _draw_image_top(
@@ -787,6 +823,10 @@ def build_statement_pdf(
             p = _paragraph(closing_text, font_name, base_size, color, closing_align)
             w, h = p.wrap(geo.content_width_pt, 1_000_000)
             p.drawOn(c, geo.margin_left_pt, cursor_y - h)
+            cursor_y -= h
+
+        if is_last and tax_paragraph is not None:
+            tax_paragraph.drawOn(c, geo.margin_left_pt, cursor_y - block_gap - tax_height)
 
         if is_last and footer_path:
             _draw_image_top(
@@ -970,7 +1010,11 @@ def build_record_pdf(
     *,
     statement_year: int,
     rendered_postscript: str = "",
+    rendered_email_summary: str | None = None,
 ) -> Path:
+    is_email = rendered_email_summary is not None
+    if is_email:
+        rendered_intro = f"{escape(today_long)}\n\n{rendered_intro}".strip()
     statement_path = build_statement_pdf(
         donor,
         rendered_intro,
@@ -979,8 +1023,9 @@ def build_record_pdf(
         fonts_dir,
         out_dir / "statement.pdf",
         statement_year=statement_year,
+        rendered_email_summary=rendered_email_summary,
     )
-    if not manifest.raw.get("cover_letter", {}).get("enabled", True):
+    if is_email or not manifest.raw.get("cover_letter", {}).get("enabled", True):
         return statement_path
 
     cover_path = build_cover_letter_pdf(

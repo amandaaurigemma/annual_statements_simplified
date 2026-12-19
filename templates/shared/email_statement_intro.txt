@@ -1,0 +1,3 @@
+Dear {{Salutation|default:Friend}},
+
+Thank you for your generous support of Food Bank of the Rockies in {{Statement Year}}! Here is a summary of your giving:

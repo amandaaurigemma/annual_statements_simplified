@@ -1,0 +1,3 @@
+{{Salutation|default:Friend}}, for calendar year {{Statement Year}} you have {{#if Workplace Giving}}made an impact across{{else}}given{{/if}} <b>{{Gift Count}}</b> gift(s) for total amount of <b>{{Total Amount}}</b>. Thank you for your generosity!
+
+With gratitude,

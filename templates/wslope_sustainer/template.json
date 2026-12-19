@@ -33,6 +33,10 @@
     "align": "center"
   },
   "blocks": {
+    "cover_letter_ps.txt": "../shared/cover_letter_ps.txt",
+    "email_body.html": "../shared/email_body.html",
+    "email_statement_intro.txt": "../shared/email_statement_intro.txt",
+    "email_statement_summary.txt": "../shared/email_statement_summary.txt",
     "signature.txt": "../shared/wslope/signature.txt",
     "statement_closing.txt": "../shared/statement_closing.txt"
   },
@@ -88,8 +92,7 @@
     "address_width_in": 3.6
   },
   "email": {
-    "attachment_name_pattern": "{{Statement Year}} Giving Statement - {{Addressee}}.pdf",
-    "include_cover_as_body": true
+    "attachment_name_pattern": "{{Statement Year}} Giving Statement - {{Addressee}}.pdf"
   },
   "cover_letter": {
     "enabled": true,
