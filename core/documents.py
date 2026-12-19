@@ -578,11 +578,7 @@ def build_statement_pdf(
         cols.get("receipt_frac", 0.37),
     )
 
-    header_path = (
-        manifest.asset_path(header_cfg["file"])
-        if header_cfg.get("file") and not single_page
-        else None
-    )
+    header_path = manifest.asset_path(header_cfg["file"]) if header_cfg.get("file") else None
     footer_path = manifest.asset_path(footer_cfg["file"]) if footer_cfg.get("file") else None
     header_h = (
         measure_image_height(
