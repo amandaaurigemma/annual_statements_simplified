@@ -227,9 +227,12 @@ After setting up or changing the attachment mapping, run a fresh sample
 batch addressed to yourself. Open the received PDF and confirm that the file
 name includes the primary addressee before sending a donor batch.
 
-1. Generate and review the statements, then select **Continue to Deliver**.
-   Under **Emailed**, select **Create Power Automate package**. This is the
-   same page where you generate print files for a mailed batch.
+1. On **Review**, prepare and download the **email preview PDF** to see the
+   giving summaries currently selected for email. Find a constituent by name
+   or ID in the batch and use **Skip** or **Remove** to exclude their statement.
+   You can prepare an updated preview after making changes. Select **Continue
+   to Deliver**, then under **Emailed** select **Create Power Automate package**.
+   This is the same page where you generate print files for a mailed batch.
 2. Select **Download Power Automate package** on the Deliver page. Upload the
    JSON to the restricted SharePoint library and run the flow with its
    SharePoint file path. The app stores the package and returns the same
@@ -240,6 +243,10 @@ name includes the primary addressee before sending a donor batch.
    or **Needs review**. The app shows the handoff as prepared. Investigate
    missing or uncertain ledger entries in the flow run history and the sending
    mailbox before approving any replacement send.
+
+Select **Finish run** on the Deliver page to download one run summary CSV.
+It includes every constituent row in upload order, with both delivery methods,
+review decisions, validation findings, and recorded delivery outcomes.
 
 [SharePoint connector](https://learn.microsoft.com/en-us/connectors/sharepointonline/) ·
 [Office 365 Outlook connector](https://learn.microsoft.com/en-us/connectors/office365/)
