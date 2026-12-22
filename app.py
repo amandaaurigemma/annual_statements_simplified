@@ -6,7 +6,15 @@ import sys
 
 import streamlit as st
 
-from core.batch import BatchContext, create_batches, export_mail, generate, mutate, stage_emails
+from core.batch import (
+    BatchContext,
+    build_email_items,
+    create_batches,
+    export_mail,
+    generate,
+    mutate,
+    stage_emails,
+)
 from core.config import AppConfig, load_app_config
 from core.delivery import (
     cancel,
@@ -29,6 +37,7 @@ from core.utils import (
     CsvError,
     DeliveryMethod,
     EmailQueueStatus,
+    HistoryDbError,
     RecordStatus,
     default_statement_year,
 )
@@ -361,21 +370,34 @@ def _render_batch_delivery(ctx: BatchContext, db: Database) -> None:
             for path in outputs.values():
                 st.download_button(f"Download {path.name}", path.read_bytes(), path.name)
     else:
-        staged_count = sum(
-            1
-            for r in ctx.records.values()
-            if r.status == RecordStatus.INCLUDED and r.pdf_path and r.donor.email.strip()
-        )
-        st.write(f"{staged_count} email(s) ready to stage for review.")
-        exported = get_export(db, ctx.batch.batch_id) is not None
-        if exported:
-            st.info("This batch was approved for Power Automate. Open Email Queue for its handoff.")
-        if st.button("Stage emails for review", type="primary", disabled=exported):
-            staged = stage_emails(ctx)
-            stage_records(db, ctx.batch.batch_id, staged)
-            st.success(
-                f"Staged {len(staged)} email(s). Open the Email Queue page to review and send."
-            )
+        _render_email_delivery(ctx, db)
+
+
+def _render_email_delivery(ctx: BatchContext, db: Database) -> None:
+    batch_id = ctx.batch.batch_id
+    payload = get_export(db, batch_id)
+    if payload is not None:
+        _render_power_automate_download(batch_id, payload)
+        return
+
+    items = build_email_items(ctx)
+    st.write(f"{len(items)} email(s) ready for delivery.")
+    if get_config().email.send_mode == "send":
+        if st.button("Create Power Automate package", type="primary", disabled=not items):
+            try:
+                with st.spinner("Building the Power Automate package..."):
+                    prepare_export(db, batch_id, items)
+            except (ValueError, OSError, HistoryDbError) as exc:
+                st.error(f"Unable to create the package: {exc}")
+            else:
+                st.rerun()
+    else:
+        st.caption("Set Send mode to send in Settings to create a Power Automate package.")
+
+    if sys.platform == "win32" and st.button("Stage for Outlook", disabled=not items):
+        staged = stage_emails(ctx)
+        stage_records(db, batch_id, staged)
+        st.success("Open History → Email delivery to continue with Outlook.")
 
 
 def _stage_done() -> None:
@@ -396,49 +418,27 @@ def _build_sender(config):
     return sender, EmailQueueStatus.SENT, "Send Now with Outlook"
 
 
-def _render_power_automate(db, batch_id, rows, payload) -> None:
-    if payload is None:
-        eligible = {EmailQueueStatus.STAGED.value, EmailQueueStatus.CANCELLED.value}
-        if any(row["status"] not in eligible for row in rows):
-            return
-        if not any(row["status"] == EmailQueueStatus.STAGED.value for row in rows):
-            return
-        with st.popover("Send Now with Power Automate"):
-            st.write("Approve this batch for a manual upload to the restricted SharePoint library.")
-            approved = st.checkbox(
-                "I reviewed the recipients and statements.", key=f"flow-{batch_id}"
-            )
-            if st.button("Confirm and prepare handoff", disabled=not approved, type="primary"):
-                try:
-                    prepare_export(db, batch_id)
-                except (ValueError, OSError) as exc:
-                    st.error(f"Unable to prepare the handoff: {exc}")
-                else:
-                    st.rerun()
-        return
-
+def _render_power_automate_download(batch_id: str, payload: bytes) -> None:
     st.info("The handoff is prepared. Download it, upload it to SharePoint, and run the flow.")
     st.download_button(
-        "Download approved email package",
+        "Download Power Automate package",
         payload,
         file_name=f"{batch_id}-approved-emails.json",
         mime="application/json",
+        on_click="ignore",
     )
 
 
-def render_queue() -> None:
-    config = get_config()
-    db = get_db()
-    st.title("Email Queue")
-
+def _render_email_history(db: Database) -> None:
     batch_ids = sorted(
         {row["batch_id"] for row in db.query("SELECT DISTINCT batch_id FROM email_queue")}
     )
     if not batch_ids:
-        st.info("No staged emails yet. Stage a batch from the Statement Run wizard first.")
+        st.info("No email batches yet. Use the Deliver step in Statement Run to create a package.")
         return
 
-    batch_id = st.selectbox("Batch", batch_ids)
+    config = get_config()
+    batch_id = st.selectbox("Email batch", batch_ids)
     counts = queue_counts(db, batch_id)
     st.write(counts)
 
@@ -460,13 +460,26 @@ def render_queue() -> None:
         width="stretch",
     )
 
-    if payload is not None or config.email.send_mode != "draft":
-        _render_power_automate(db, batch_id, rows, payload)
     if payload is not None:
+        _render_power_automate_download(batch_id, payload)
         return
 
+    staged_count = counts.get(EmailQueueStatus.STAGED.value, 0)
+    cancelled_count = counts.get(EmailQueueStatus.CANCELLED.value, 0)
+    if (
+        config.email.send_mode == "send"
+        and staged_count
+        and staged_count + cancelled_count == len(rows)
+    ):
+        if st.button("Create Power Automate package", type="primary"):
+            try:
+                prepare_export(db, batch_id)
+            except (ValueError, OSError, HistoryDbError) as exc:
+                st.error(f"Unable to create the package: {exc}")
+            else:
+                st.rerun()
+
     if sys.platform == "win32":
-        staged_count = counts.get(EmailQueueStatus.STAGED.value, 0)
         queued_count = counts.get(EmailQueueStatus.QUEUED.value, 0)
         active_worker = st.session_state.get(K_ACTIVE_WORKER)
         worker_active = active_worker is not None and active_worker.is_alive()
@@ -492,7 +505,7 @@ def render_queue() -> None:
                 st.rerun()
     else:
         st.caption(
-            "Desktop Outlook delivery requires Windows. Use Power Automate for email delivery from this host."
+            "Desktop Outlook delivery requires Windows. Create new Power Automate packages from Statement Run."
         )
 
     failed_ids = [r["id"] for r in rows if r["status"] == EmailQueueStatus.FAILED.value]
@@ -558,6 +571,9 @@ def render_history() -> None:
             )
         else:
             st.info("No history for this Constituent ID.")
+
+    with st.expander("Email delivery"):
+        _render_email_history(db)
 
 
 # Settings
