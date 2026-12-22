@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -15,7 +16,8 @@ from typing import Callable
 from uuid import uuid4
 
 from core.config import AppConfig
-from core.documents import build_mail_outputs, build_record_pdf
+from core.delivery import list_queue, stage_records
+from core.documents import build_mail_outputs, build_record_pdf, merge_pdfs
 from core.intake import IngestResult, ValidationReport, ingest_csv, split_by_delivery, validate
 from core.models import Batch, Donor, Overrides, Record
 from core.persistence import (
@@ -72,6 +74,7 @@ class BatchContext:
     records: dict[int, Record] = field(default_factory=dict)
     field_maps: dict[int, dict[str, str]] = field(default_factory=dict)
     rendered_blocks: dict[int, dict[str, str]] = field(default_factory=dict)
+    delivery_error: str = ""
 
     @property
     def manifest_path(self) -> Path:
@@ -223,11 +226,11 @@ def _record_dir(ctx: BatchContext, donor: Donor) -> Path:
 def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> None:
     donor = record.donor
     fonts_dir = ctx.config.repo_root / "assets" / "fonts"
-    rendered = _render_blocks_for(ctx, donor)
-    rendered = _apply_overrides(rendered, record.overrides)
-    ctx.rendered_blocks[donor.row_index] = rendered
+    excluded = record.status in (RecordStatus.SKIPPED, RecordStatus.REMOVED)
 
     try:
+        rendered = _apply_overrides(_render_blocks_for(ctx, donor), record.overrides)
+        ctx.rendered_blocks[donor.row_index] = rendered
         out_dir = _record_dir(ctx, donor)
         pdf_path = build_record_pdf(
             donor,
@@ -244,7 +247,7 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
             delivery=ctx.batch.delivery,
         )
         record.pdf_path = pdf_path
-        if record.status not in (RecordStatus.SKIPPED, RecordStatus.REMOVED):
+        if not excluded:
             record.status = RecordStatus.INCLUDED
         record.error_message = ""
         if db is not None:
@@ -253,7 +256,8 @@ def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> Non
             )
     except Exception as exc:
         record.pdf_path = None
-        record.status = RecordStatus.ERROR
+        if not excluded:
+            record.status = RecordStatus.ERROR
         record.error_message = str(exc)
 
 
@@ -280,12 +284,10 @@ def mutate(
     record = ctx.records[row_index]
     if action == "skip":
         record.status = RecordStatus.SKIPPED
-    elif action == "unskip":
-        record.status = RecordStatus.INCLUDED
     elif action == "remove":
         record.status = RecordStatus.REMOVED
-    elif action == "restore":
-        record.status = RecordStatus.INCLUDED
+    elif action in ("unskip", "restore"):
+        record.status = RecordStatus.ERROR if record.error_message else RecordStatus.INCLUDED
     elif action == "edit":
         if overrides is not None:
             record.overrides = overrides
@@ -321,9 +323,33 @@ def _write_removed_csv(ctx: BatchContext, out_path: Path) -> int:
     return len(removed_rows)
 
 
-def _write_run_summary(ctx: BatchContext, out_path: Path) -> None:
-    with open(out_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
+def build_run_summary(contexts: list[BatchContext], db: Database) -> bytes:
+    rows = {}
+    for ctx in contexts:
+        queue = {}
+        if ctx.batch.delivery == DeliveryMethod.EMAIL:
+            queue = {row["row_index"]: row for row in list_queue(db, ctx.batch.batch_id)}
+        for row_index, record in ctx.records.items():
+            findings = ctx.validation.rows.get(row_index, [])
+            email = queue.get(row_index)
+            rows[row_index] = [
+                row_index,
+                record.constituent_id,
+                record.donor.addressee,
+                record.status.value,
+                email["status"] if email else record.delivery_state.value,
+                record.edited,
+                ";".join(w.rule_id for w in findings),
+                record.error_message,
+                ctx.batch.delivery.value,
+                ctx.batch.batch_id,
+                "\n".join(w.message for w in findings),
+                email["last_error"] if email else "",
+                ctx.delivery_error,
+            ]
+
+    with io.StringIO(newline="") as output:
+        writer = csv.writer(output)
         writer.writerow(
             [
                 "row_index",
@@ -334,23 +360,15 @@ def _write_run_summary(ctx: BatchContext, out_path: Path) -> None:
                 "edited",
                 "warning_rule_ids",
                 "error_message",
+                "delivery_method",
+                "batch_id",
+                "validation_messages",
+                "delivery_error",
+                "batch_error",
             ]
         )
-        for row_index in sorted(ctx.records):
-            r = ctx.records[row_index]
-            warning_ids = ";".join(w.rule_id for w in ctx.validation.rows.get(row_index, []))
-            writer.writerow(
-                [
-                    row_index,
-                    r.constituent_id,
-                    r.donor.addressee,
-                    r.status.value,
-                    r.delivery_state.value,
-                    r.edited,
-                    warning_ids,
-                    r.error_message,
-                ]
-            )
+        writer.writerows(rows[row_index] for row_index in sorted(rows))
+        return output.getvalue().encode("utf-8")
 
 
 def export_mail(ctx: BatchContext, db: Database | None = None) -> dict[str, Path]:
@@ -369,20 +387,17 @@ def export_mail(ctx: BatchContext, db: Database | None = None) -> dict[str, Path
     removed_path = ctx.output_dir / "removed.csv"
     removed_count = _write_removed_csv(ctx, removed_path)
 
-    summary_path = ctx.output_dir / "run_summary.csv"
-    _write_run_summary(ctx, summary_path)
-
     for r in included:
-        r.delivery_state = DeliveryState.EXPORTED
         if db is not None:
             update_history_status(db, ctx.batch.batch_id, r.constituent_id, "exported")
 
+    for r in included:
+        r.delivery_state = DeliveryState.EXPORTED
     write_manifest(ctx)
 
     outputs = {
         "statements_mail": mail_path,
         "envelopes": envelopes_path,
-        "run_summary": summary_path,
     }
     if removed_count:
         outputs["removed"] = removed_path
@@ -428,8 +443,16 @@ def build_email_items(ctx: BatchContext) -> list[dict]:
     return items
 
 
-def stage_emails(ctx: BatchContext) -> list[dict]:
+def build_email_preview(items: list[dict]) -> bytes:
+    with io.BytesIO() as output:
+        merge_pdfs((Path(item["attachment_path"]) for item in items), output)
+        return output.getvalue()
+
+
+def stage_emails(ctx: BatchContext, db: Database | None = None) -> list[dict]:
     items = build_email_items(ctx)
+    if db is not None:
+        stage_records(db, ctx.batch.batch_id, items)
     for item in items:
         ctx.records[item["row_index"]].delivery_state = DeliveryState.STAGED
     write_manifest(ctx)

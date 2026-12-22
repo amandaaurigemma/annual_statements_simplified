@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+from html import escape
 
 import streamlit as st
+from pypdf.errors import PdfReadError
 
 from core.batch import (
     BatchContext,
     build_email_items,
+    build_email_preview,
+    build_run_summary,
     create_batches,
     export_mail,
     generate,
@@ -24,7 +28,6 @@ from core.delivery import (
     prepare_export,
     queue_counts,
     retry_failed,
-    stage_records,
 )
 from core.messaging import DraftSender, EmailWorker, OutlookSender, notify
 from core.models import Overrides
@@ -49,10 +52,11 @@ K_AUTHED = "authed"
 K_RUN_STAGE = "run_stage"
 K_BATCH_CONTEXTS = "batch_contexts"
 K_PRINT_OUTPUTS = "print_outputs"
+K_EMAIL_PREVIEW = "email_preview"
 K_SESSION_ID = "session_id"
 K_ACTIVE_WORKER = "active_worker"
 
-RUN_STAGE_KEYS = (K_RUN_STAGE, K_BATCH_CONTEXTS, K_PRINT_OUTPUTS)
+RUN_STAGE_KEYS = (K_RUN_STAGE, K_BATCH_CONTEXTS, K_PRINT_OUTPUTS, K_EMAIL_PREVIEW)
 
 
 @st.cache_resource
@@ -140,7 +144,7 @@ def render_run() -> None:
     elif stage == 5:
         _stage_deliver(db)
     elif stage == 6:
-        _stage_done()
+        _stage_done(db)
 
 
 def _stage_upload(config) -> None:
@@ -248,6 +252,11 @@ def _stage_generation(db) -> None:
 
 def _stage_review(db) -> None:
     contexts = st.session_state[K_BATCH_CONTEXTS]
+    email_ctx = next((ctx for ctx in contexts if ctx.batch.delivery == DeliveryMethod.EMAIL), None)
+    if email_ctx is not None:
+        _render_email_preview(email_ctx)
+        st.divider()
+
     if len(contexts) == 1:
         ctx = contexts[0]
         st.subheader(DELIVERY_LABELS[ctx.batch.delivery])
@@ -272,7 +281,7 @@ def _stage_review(db) -> None:
             r = ctx.records[ri]
             if filter_choice == "Warnings" and ri not in ctx.validation.rows:
                 continue
-            if filter_choice == "Errors" and r.status != RecordStatus.ERROR:
+            if filter_choice == "Errors" and r.status != RecordStatus.ERROR and not r.error_message:
                 continue
             if filter_choice == "Edited" and not r.edited:
                 continue
@@ -291,27 +300,35 @@ def _stage_review(db) -> None:
                 }
             )
         st.dataframe(rows, width="stretch", height=400)
+        review_labels = {
+            r["row"]: f"{r['addressee']} · ID {r['cid']} · Row {r['row']}" for r in rows
+        }
         selected_row = st.selectbox(
-            "Row to review", sorted(ctx.records), key=f"review-row-{ctx.batch.batch_id}"
+            "Find a constituent by name, ID, or row",
+            list(review_labels),
+            format_func=review_labels.__getitem__,
+            key=f"review-row-{ctx.batch.batch_id}",
         )
 
     with right:
-        record = ctx.records.get(int(selected_row))
+        record = ctx.records.get(selected_row)
         if record is not None:
             st.markdown(
-                f"### {record.donor.addressee}  {status_badge(record.status.value)}",
+                f"### {escape(record.donor.addressee)}  {status_badge(record.status.value)}",
                 unsafe_allow_html=True,
             )
             st.write(
                 f"CID: {record.constituent_id} · Gifts: {len(record.donor.gifts)} · Total: {record.donor.total_amount}"
             )
-            for w in ctx.validation.rows.get(int(selected_row), []):
+            for w in ctx.validation.rows.get(selected_row, []):
                 st.warning(f"{w.rule_id}: {w.message}")
             if record.error_message:
                 st.error(record.error_message)
 
+            action = None
+            overrides = None
             with st.expander("Edit statement text"):
-                rendered = ctx.rendered_blocks.get(int(selected_row), {})
+                rendered = ctx.rendered_blocks.get(selected_row, {})
                 intro = st.text_area(
                     "Intro", value=record.overrides.intro_text or rendered.get("intro", "")
                 )
@@ -319,33 +336,53 @@ def _stage_review(db) -> None:
                     "Closing", value=record.overrides.closing_text or rendered.get("closing", "")
                 )
                 if st.button("Save edits"):
-                    mutate(
-                        ctx,
-                        int(selected_row),
-                        "edit",
-                        overrides=Overrides(intro_text=intro, closing_text=closing),
-                        db=db,
-                    )
-                    st.rerun()
+                    action = "edit"
+                    overrides = Overrides(intro_text=intro, closing_text=closing)
 
             b1, b2, b3 = st.columns(3)
             if record.status != RecordStatus.SKIPPED and b1.button("Skip"):
-                mutate(ctx, int(selected_row), "skip", db=db)
-                st.rerun()
+                action = "skip"
             if record.status != RecordStatus.REMOVED and b2.button("Remove"):
-                mutate(ctx, int(selected_row), "remove", db=db)
-                st.rerun()
+                action = "remove"
             if record.status in (RecordStatus.SKIPPED, RecordStatus.REMOVED) and b3.button(
                 "Restore"
             ):
-                mutate(ctx, int(selected_row), "restore", db=db)
+                action = "restore"
+            if action:
+                if ctx.batch.delivery == DeliveryMethod.EMAIL:
+                    st.session_state.pop(K_EMAIL_PREVIEW, None)
+                mutate(ctx, selected_row, action, overrides=overrides, db=db)
                 st.rerun()
 
     st.divider()
     st.caption(f"{included} included · {skipped} skipped · {removed} removed · {errored} errors")
     if st.button("Continue to Deliver", type="primary"):
+        st.session_state.pop(K_EMAIL_PREVIEW, None)
         st.session_state[K_RUN_STAGE] = 5
         st.rerun()
+
+
+def _render_email_preview(ctx: BatchContext) -> None:
+    items = build_email_items(ctx)
+    st.caption(f"{len(items)} giving summaries currently selected for email.")
+    preview = st.session_state.get(K_EMAIL_PREVIEW)
+    if preview is None and st.button("Prepare email preview PDF", disabled=not items):
+        try:
+            with st.spinner("Combining giving summaries..."):
+                preview = build_email_preview(items)
+        except (OSError, PdfReadError) as exc:
+            st.error(f"Unable to prepare the email preview: {exc}")
+        else:
+            st.session_state[K_EMAIL_PREVIEW] = preview
+
+    if preview is not None:
+        st.download_button(
+            "Download email preview PDF",
+            preview,
+            file_name=f"{ctx.batch.batch_id}-preview.pdf",
+            mime="application/pdf",
+            on_click="ignore",
+        )
 
 
 def _stage_deliver(db) -> None:
@@ -360,15 +397,26 @@ def _stage_deliver(db) -> None:
 
 def _render_batch_delivery(ctx: BatchContext, db: Database) -> None:
     if ctx.batch.delivery == DeliveryMethod.MAIL:
-        if st.button("Generate print files", type="primary"):
-            with st.spinner("Building mail merge and envelopes..."):
-                outputs = export_mail(ctx, db=db)
-            st.session_state[K_PRINT_OUTPUTS] = outputs
-
         outputs = st.session_state.get(K_PRINT_OUTPUTS)
+        if st.button("Generate print files", type="primary", disabled=bool(outputs)):
+            try:
+                with st.spinner("Building mail merge and envelopes..."):
+                    outputs = export_mail(ctx, db=db)
+            except (OSError, PdfReadError, HistoryDbError) as exc:
+                ctx.delivery_error = str(exc)
+            else:
+                st.session_state[K_PRINT_OUTPUTS] = outputs
+                ctx.delivery_error = ""
+                st.rerun()
+
+        if ctx.delivery_error:
+            st.error(f"Unable to generate print files: {ctx.delivery_error}")
+
         if outputs:
             for path in outputs.values():
-                st.download_button(f"Download {path.name}", path.read_bytes(), path.name)
+                st.download_button(
+                    f"Download {path.name}", path.read_bytes(), path.name, on_click="ignore"
+                )
     else:
         _render_email_delivery(ctx, db)
 
@@ -377,6 +425,7 @@ def _render_email_delivery(ctx: BatchContext, db: Database) -> None:
     batch_id = ctx.batch.batch_id
     payload = get_export(db, batch_id)
     if payload is not None:
+        ctx.delivery_error = ""
         _render_power_automate_download(batch_id, payload)
         return
 
@@ -388,21 +437,36 @@ def _render_email_delivery(ctx: BatchContext, db: Database) -> None:
                 with st.spinner("Building the Power Automate package..."):
                     prepare_export(db, batch_id, items)
             except (ValueError, OSError, HistoryDbError) as exc:
-                st.error(f"Unable to create the package: {exc}")
+                ctx.delivery_error = str(exc)
             else:
                 st.rerun()
     else:
         st.caption("Set Send mode to send in Settings to create a Power Automate package.")
 
     if sys.platform == "win32" and st.button("Stage for Outlook", disabled=not items):
-        staged = stage_emails(ctx)
-        stage_records(db, batch_id, staged)
-        st.success("Open History → Email delivery to continue with Outlook.")
+        try:
+            stage_emails(ctx, db=db)
+        except (OSError, HistoryDbError) as exc:
+            ctx.delivery_error = str(exc)
+        else:
+            ctx.delivery_error = ""
+            st.success("Open History → Email delivery to continue with Outlook.")
+
+    if ctx.delivery_error:
+        st.error(f"Unable to prepare email delivery: {ctx.delivery_error}")
 
 
-def _stage_done() -> None:
-    for ctx in st.session_state[K_BATCH_CONTEXTS]:
-        st.success(f"{DELIVERY_LABELS[ctx.batch.delivery]} batch {ctx.batch.batch_id} complete.")
+def _stage_done(db: Database) -> None:
+    contexts = st.session_state[K_BATCH_CONTEXTS]
+    st.subheader("Run summary")
+    st.caption("Includes every constituent row from the upload and its status at the end of the run.")
+    st.download_button(
+        "Download run summary CSV",
+        build_run_summary(contexts, db),
+        file_name="run_summary.csv",
+        mime="text/csv",
+        on_click="ignore",
+    )
     if st.button("Start new run", type="primary"):
         reset_run()
         st.rerun()
