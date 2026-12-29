@@ -52,6 +52,9 @@ internal host address from an operator workstation. See the
   to save messages in classic Outlook Drafts on Windows.
 - `config/csv_schema.json` maps app fields to the column headers in the
   Raiser's Edge export.
+- `config/state_abbreviations.json` maps state and province names and aliases
+  to the two-letter postal codes used on cover letters and envelopes. Edit
+  the file and restart the app to apply changes to new uploads.
 - `templates/` contains four starter templates. Edit the common header and
   statement tax language in `templates/shared/`. Edit each region's footer
   and signature in `templates/shared/denver/` or `templates/shared/wslope/`.

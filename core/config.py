@@ -92,6 +92,7 @@ class AppConfig:
     teams_webhook_error: str = ""
     ui_passcode_sha256: str = ""
     repo_root: Path = field(default=REPO_ROOT)
+    state_abbreviations: dict[str, str] = field(default_factory=dict)
 
     @property
     def templates_dir(self) -> Path:
@@ -121,6 +122,30 @@ def _require(d: dict, key: str, ctx: str) -> Any:
     if key not in d:
         raise ConfigError(f"Missing required config key '{key}' in {ctx}")
     return d[key]
+
+
+def _load_state_abbreviations(path: Path) -> dict[str, str]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"Could not read {path}: {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path.name} must contain an object mapping names to abbreviations")
+
+    abbreviations: dict[str, str] = {}
+    for name, abbreviation in raw.items():
+        key = name.strip().casefold()
+        if (
+            not key
+            or not isinstance(abbreviation, str)
+            or not re.fullmatch(r"[A-Z]{2}", abbreviation)
+        ):
+            raise ConfigError(
+                f"{path.name} entry {name!r} needs a name and a two-letter uppercase code"
+            )
+        abbreviations[key] = abbreviation
+    return abbreviations
 
 
 def load_app_config(
@@ -234,6 +259,7 @@ def load_app_config(
         teams_webhook_error=(env.get("TEAMS_WEBHOOK_ERROR") or "").strip(),
         ui_passcode_sha256=ui_passcode,
         repo_root=root,
+        state_abbreviations=_load_state_abbreviations(root / "config" / "state_abbreviations.json"),
     )
 
 
