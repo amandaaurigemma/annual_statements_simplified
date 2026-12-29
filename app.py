@@ -252,11 +252,6 @@ def _stage_generation(db) -> None:
 
 def _stage_review(db) -> None:
     contexts = st.session_state[K_BATCH_CONTEXTS]
-    email_ctx = next((ctx for ctx in contexts if ctx.batch.delivery == DeliveryMethod.EMAIL), None)
-    if email_ctx is not None:
-        _render_email_preview(email_ctx)
-        st.divider()
-
     if len(contexts) == 1:
         ctx = contexts[0]
         st.subheader(DELIVERY_LABELS[ctx.batch.delivery])
@@ -356,6 +351,11 @@ def _stage_review(db) -> None:
 
     st.divider()
     st.caption(f"{included} included · {skipped} skipped · {removed} removed · {errored} errors")
+    email_ctx = next((ctx for ctx in contexts if ctx.batch.delivery == DeliveryMethod.EMAIL), None)
+    if email_ctx is not None:
+        _render_email_preview(email_ctx)
+        st.divider()
+
     if st.button("Continue to Deliver", type="primary"):
         st.session_state.pop(K_EMAIL_PREVIEW, None)
         st.session_state[K_RUN_STAGE] = 5
