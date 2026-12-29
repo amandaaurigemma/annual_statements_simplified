@@ -174,15 +174,18 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
         address_lines = tuple(
             v for h in schema.address_line_headers if (v := row.get(h, "").strip())
         )
+        city = row.get(schema.city_header, "")
+        state = row.get(schema.state_header, "")
+        state = config.state_abbreviations.get(state.strip().casefold(), state)
+        zip_code = row.get(schema.zip_header, "")
         merge_fields = {h: row.get(h, "") for h in raw_header}
+        merge_fields[schema.state_header] = state
         merge_fields["Statement Year"] = ""
         merge_fields["Total Amount"] = ""
         merge_fields["Total Receipt Amount"] = ""
         merge_fields["Gift Count"] = str(len(gifts))
         merge_fields["Today"] = ""
-        merge_fields["City State Zip"] = (
-            f"{row.get(schema.city_header, '')}, {row.get(schema.state_header, '')} {row.get(schema.zip_header, '')}"
-        )
+        merge_fields["City State Zip"] = f"{city}, {state} {zip_code}"
 
         donor = Donor(
             row_index=row_index,
@@ -190,9 +193,9 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
             addressee=row.get(schema.addressee_header, ""),
             salutation=row.get(schema.salutation_header, ""),
             address_lines=address_lines,
-            city=row.get(schema.city_header, ""),
-            state=row.get(schema.state_header, ""),
-            zip=row.get(schema.zip_header, ""),
+            city=city,
+            state=state,
+            zip=zip_code,
             email=row.get(schema.email_header, "") if schema.email_header in raw_header else "",
             gifts=tuple(gifts),
             merge_fields=merge_fields,
