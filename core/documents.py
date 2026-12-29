@@ -3,10 +3,12 @@ from __future__ import annotations
 import math
 import struct
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from html import escape
 from pathlib import Path
+from typing import BinaryIO
 
 import pypdfium2 as pdfium
 from pypdf import PdfWriter
@@ -1039,12 +1041,16 @@ def build_record_pdf(
         rendered_postscript=rendered_postscript,
     )
     merged_path = out_dir / "record.pdf"
-    writer = PdfWriter()
-    for path in (cover_path, statement_path):
-        writer.append(str(path))
-    with open(merged_path, "wb") as f:
-        writer.write(f)
+    with merged_path.open("wb") as output:
+        merge_pdfs((cover_path, statement_path), output)
     return merged_path
+
+
+def merge_pdfs(paths: Iterable[Path], output: BinaryIO) -> None:
+    writer = PdfWriter()
+    for path in paths:
+        writer.append(str(path))
+    writer.write(output)
 
 
 def build_envelope_page(
@@ -1079,11 +1085,8 @@ def build_mail_outputs(
     ordered = sorted(record_pdf_paths, key=lambda t: t[0])
 
     mail_path = out_dir / "statements_mail.pdf"
-    writer = PdfWriter()
-    for _, path in ordered:
-        writer.append(str(path))
-    with open(mail_path, "wb") as f:
-        writer.write(f)
+    with mail_path.open("wb") as output:
+        merge_pdfs((path for _, path in ordered), output)
 
     envelopes_path = out_dir / "envelopes.pdf"
     c = canvas.Canvas(str(envelopes_path))
