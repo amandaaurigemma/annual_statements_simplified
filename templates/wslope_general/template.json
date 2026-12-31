@@ -29,8 +29,9 @@
   },
   "footer_image": {
     "file": "../shared/wslope/footer.png",
-    "max_height_in": 0.8,
-    "align": "center"
+    "max_height_in": 1.25,
+    "align": "left",
+    "x_offset_in": -0.43
   },
   "blocks": {
     "cover_letter.txt": "../shared/wslope/cover_letter.txt",

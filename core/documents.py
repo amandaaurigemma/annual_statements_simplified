@@ -284,6 +284,8 @@ def _draw_image_top(
     top_y: float,
     max_height_in: float,
     align: str = "center",
+    *,
+    x_offset_in: float = 0.0,
 ) -> float:
     if not image_path.exists():
         return 0.0
@@ -296,7 +298,7 @@ def _draw_image_top(
         h = w * (img_h / img_w)
     remaining_width = geo.content_width_pt - w
     offset = {"center": remaining_width / 2, "right": remaining_width}.get(align, 0)
-    x = geo.margin_left_pt + offset
+    x = geo.margin_left_pt + offset + _in(x_offset_in)
     y = top_y - h
     c.drawImage(reader, x, y, width=w, height=h, preserveAspectRatio=True, mask="auto")
     return h
@@ -852,6 +854,8 @@ def build_statement_pdf(
                 geo,
                 geo.margin_bottom_pt + footer_h,
                 footer_cfg.get("max_height_in", 0.8),
+                footer_cfg.get("align", "center"),
+                x_offset_in=footer_cfg.get("x_offset_in", 0.0),
             )
 
     if table_pages:
@@ -1001,6 +1005,7 @@ def build_cover_letter_pdf(
             footer_top,
             footer_max_height,
             footer_cfg.get("align", "center"),
+            x_offset_in=footer_cfg.get("x_offset_in", 0.0),
         )
 
     c.showPage()
@@ -1033,7 +1038,7 @@ def build_record_pdf(
         out_dir / "statement.pdf",
         statement_year=statement_year,
         rendered_summary=rendered_summary,
-        single_page=is_email,
+        single_page=True,
     )
     if is_email or not manifest.raw.get("cover_letter", {}).get("enabled", True):
         return statement_path
