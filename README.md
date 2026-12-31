@@ -11,6 +11,19 @@ for email delivery. An upload with emailed statements also needs the **Email
 Address** column. Correct blank or unexpected statement types in the CSV before
 uploading it again.
 
+For IRA gifts, include **First Name**, **Spouse First Name**, and **Spouse
+Constituent ID**, along with the usual **Constituent ID** and gift reference.
+Include **Gifts 1 Soft Credits 1 Recipient ID** and **Gifts 1 Soft Credits 2
+Recipient ID**, repeating the pair with the matching gift number for each IRA
+gift. Upload the CSV through the usual form.
+
+A soft credit to the primary constituent identifies a spouse IRA gift (`**`).
+A soft credit to the spouse or two blank soft credit values identifies a primary
+IRA gift (`*`). The statement names each IRA owner in its footnotes. Missing
+attribution columns, missing required values, and ambiguous soft credits appear
+in Validation and under **Review → Errors**. Correct the source data and upload
+the affected rows again. Their statements are held from print and email.
+
 ## Install and run
 
 Use 64-bit Python 3.11 or later. Desktop Outlook delivery requires a Windows

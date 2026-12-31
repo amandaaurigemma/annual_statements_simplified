@@ -32,6 +32,14 @@ class Gift:
     is_ira: bool
     constituent_code: str = ""
     fund_id: str = ""
+    ira_owner_name: str = ""
+    ira_from_spouse: bool = False
+
+    @property
+    def ira_marker(self) -> str:
+        if not self.is_ira:
+            return ""
+        return "**" if self.ira_from_spouse else "*"
 
     @property
     def is_workplace_giving(self) -> bool:
