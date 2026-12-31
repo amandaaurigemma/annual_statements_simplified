@@ -95,12 +95,13 @@ below the signer on all mailed cover letters.
 Edit `email_body.html` in the regional folder under `templates/shared/` to
 update the email message or its hosted signature image. The `{{Signature}}`
 merge field uses the name and title from the regional `signature.txt`. Each
-email includes one PDF attachment with the giving summary. If the emailed
-giving summary exceeds the space on one page, generation reports a record error.
+email includes one PDF attachment with the giving summary. For both delivery
+methods, generation reports a record error if the giving summary exceeds the
+space on one page.
 
 Both delivery methods use `statement_intro.txt` and `statement_summary.txt`
 from `templates/shared/` for the greeting and giving totals. The mailed
-giving summary follows the cover letter and can run across multiple pages.
+giving summary follows the cover letter on its own page.
 
 To generate the optional operator passcode hash without putting the passcode
 in shell history, run this with your Python interpreter.

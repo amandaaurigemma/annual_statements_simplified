@@ -1033,7 +1033,7 @@ def build_record_pdf(
         out_dir / "statement.pdf",
         statement_year=statement_year,
         rendered_summary=rendered_summary,
-        single_page=is_email,
+        single_page=True,
     )
     if is_email or not manifest.raw.get("cover_letter", {}).get("enabled", True):
         return statement_path
