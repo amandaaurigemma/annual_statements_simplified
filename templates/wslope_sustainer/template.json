@@ -29,7 +29,7 @@
   },
   "footer_image": {
     "file": "../shared/wslope/footer.png",
-    "max_height_in": 0.8,
+    "max_height_in": 1.25,
     "align": "center"
   },
   "blocks": {
