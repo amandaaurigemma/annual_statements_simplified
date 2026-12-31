@@ -30,7 +30,8 @@
   "footer_image": {
     "file": "../shared/wslope/footer.png",
     "max_height_in": 1.25,
-    "align": "center"
+    "align": "left",
+    "x_offset_in": -0.43
   },
   "blocks": {
     "cover_letter.txt": "../shared/wslope/cover_letter.txt",
