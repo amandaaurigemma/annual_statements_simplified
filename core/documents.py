@@ -339,17 +339,28 @@ def _build_gift_table_rows(gifts: tuple[Gift, ...], labels: dict) -> list[list[s
         ]
     ]
     for g in gifts:
-        amount_text = format_currency(g.amount)
-        if g.is_ira:
-            amount_text += "*"
         rows.append(
             [
                 format_mm_dd_yyyy(g.date),
-                amount_text,
+                format_currency(g.amount) + g.ira_marker,
                 format_currency(g.receipt_amount),
             ]
         )
     return rows
+
+
+def _ira_footnotes(gifts: tuple[Gift, ...], style: dict) -> str:
+    owners = {gift.ira_marker: gift.ira_owner_name for gift in gifts if gift.is_ira}
+    lines = []
+    for marker, name in sorted(owners.items()):
+        if name:
+            wording = style.get(
+                "ira_owner_footnote", "Gift made via {name}'s IRA Qualified Charitable Distribution."
+            )
+            lines.append(f"{marker} {wording.replace('{name}', escape(name))}")
+        elif legacy_note := style.get("ira_footnote", ""):
+            lines.append(legacy_note)
+    return "\n".join(lines)
 
 
 def _gift_table(
@@ -626,7 +637,7 @@ def build_statement_pdf(
         base_size,
         closing_align,
     )
-    ira_footnote_text = style.get("ira_footnote", "") if donor.has_ira else ""
+    ira_footnote_text = _ira_footnotes(donor.gifts, style)
     ira_footnote = None
     ira_h = 0.0
     if ira_footnote_text:

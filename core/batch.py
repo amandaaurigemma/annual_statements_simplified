@@ -149,13 +149,20 @@ def create_batches(
                 batch_dir=batch_dir,
             )
             for donor in group.donors:
+                row_index = donor.row_index
                 status = (
                     RecordStatus.SKIPPED
-                    if donor.row_index in validation.auto_skip_rows
+                    if row_index in validation.auto_skip_rows
                     else RecordStatus.INCLUDED
                 )
-                ctx.records[donor.row_index] = Record(donor=donor, status=status)
-                ctx.field_maps[donor.row_index] = _build_field_map(
+                error_message = ""
+                if row_index in validation.exception_rows:
+                    status = RecordStatus.ERROR
+                    error_message = "Correct the IRA gift details in the CSV and reupload this row."
+                ctx.records[row_index] = Record(
+                    donor=donor, status=status, error_message=error_message
+                )
+                ctx.field_maps[row_index] = _build_field_map(
                     donor, statement_year, config.timezone
                 )
             write_manifest(ctx)
@@ -224,6 +231,8 @@ def _record_dir(ctx: BatchContext, donor: Donor) -> Path:
 
 
 def _generate_one(ctx: BatchContext, record: Record, db: Database | None) -> None:
+    if record.row_index in ctx.validation.exception_rows:
+        return
     donor = record.donor
     fonts_dir = ctx.config.repo_root / "assets" / "fonts"
     excluded = record.status in (RecordStatus.SKIPPED, RecordStatus.REMOVED)

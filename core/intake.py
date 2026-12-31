@@ -17,6 +17,11 @@ from core.utils import CsvError, DateParseError, DeliveryMethod, parse_date, par
 # CSV ingestion
 
 _LEGACY_GIFT_INDEX = re.compile(r"^(?P<base>.+?)\s+(?P<idx>\d+)$")
+_SOFT_CREDIT_FIELDS = {
+    "soft_credit_1": "Soft Credits 1 Recipient ID",
+    "soft_credit_2": "Soft Credits 2 Recipient ID",
+}
+_IRA_ATTRIBUTION_ERROR = "E-IRA"
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,8 @@ def _detect_gift_groups(
     fields_by_header = {header: field for field, header in schema.gift_pattern_fields.items()}
     fields_by_header.setdefault("Receipt Amount", "receipt")
     fields_by_header.setdefault("Gift Reference", "reference")
+    for field, header in _SOFT_CREDIT_FIELDS.items():
+        fields_by_header.setdefault(header, field)
     groups: dict[int, dict[str, str]] = {}
     for header in headers:
         m = index_re.match(header) or _LEGACY_GIFT_INDEX.fullmatch(header)
@@ -69,6 +76,45 @@ def _detect_gift_groups(
         idx for idx, fields in groups.items() if "amount" in fields and "date" not in fields
     ]
     return groups, incomplete
+
+
+def _ira_owner(
+    row: pd.Series,
+    fields: dict[str, str],
+    constituent_id_header: str,
+) -> tuple[str, bool, bool]:
+    spouse_id_header = "Spouse Constituent ID"
+    first_name_header = "First Name"
+    spouse_name_header = "Spouse First Name"
+    missing = [
+        header
+        for header in (constituent_id_header, spouse_id_header, first_name_header, spouse_name_header)
+        if header not in row
+    ]
+    missing.extend(
+        header for field, header in _SOFT_CREDIT_FIELDS.items() if field not in fields
+    )
+    if missing:
+        raise ValueError(f"missing IRA attribution columns: {', '.join(missing)}")
+
+    constituent_id = row[constituent_id_header].strip()
+    spouse_id = row[spouse_id_header].strip()
+    if not constituent_id:
+        raise ValueError(f"{constituent_id_header} is blank")
+
+    recipients = {row[fields[field]].strip() for field in _SOFT_CREDIT_FIELDS} - {""}
+    credits_constituent = constituent_id in recipients
+    credits_spouse = spouse_id in recipients
+    if credits_constituent and credits_spouse:
+        raise ValueError("soft credits match both the constituent and spouse IDs")
+    unmatched_soft_credits = bool(recipients) and not (credits_constituent or credits_spouse)
+
+    # A soft credit names the other household member, not the IRA owner.
+    owner_header = spouse_name_header if credits_constituent else first_name_header
+    owner_name = row[owner_header].strip()
+    if not owner_name:
+        raise ValueError(f"{owner_header} is blank for the IRA owner")
+    return owner_name, credits_constituent, unmatched_soft_credits
 
 
 def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
@@ -129,6 +175,29 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
             amount_raw = row.get(amount_header, "")
             if not amount_raw.strip():
                 continue
+            reference = row.get(fields.get("reference", ""), "")
+            is_ira = config.ira.marker_substring in reference
+            ira_owner_name = ""
+            ira_from_spouse = False
+            if is_ira:
+                try:
+                    ira_owner_name, ira_from_spouse, unmatched_soft_credits = _ira_owner(
+                        row, fields, schema.constituent_id_header
+                    )
+                except ValueError as exc:
+                    issues.append(
+                        Warning_(_IRA_ATTRIBUTION_ERROR, "error", f"Gift {idx}: {exc}")
+                    )
+                else:
+                    if unmatched_soft_credits:
+                        issues.append(
+                            Warning_(
+                                "W-IRA-SOFT-CREDIT",
+                                "warning",
+                                f"Gift {idx}: No soft credit matches the constituent or spouse ID. "
+                                "Attributed to the primary constituent's IRA.",
+                            )
+                        )
             try:
                 amount = parse_money(amount_raw)
             except Exception:
@@ -148,9 +217,6 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
             receipt_header = fields.get("receipt")
             receipt_raw = row.get(receipt_header, "") if receipt_header else ""
             receipt_amount = parse_money(receipt_raw) if receipt_raw.strip() else Decimal("0.00")
-            reference_header = fields.get("reference")
-            reference = row.get(reference_header, "") if reference_header else ""
-            is_ira = config.ira.marker_substring in reference
             gifts.append(
                 Gift(
                     index=idx,
@@ -161,6 +227,8 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
                     is_ira=is_ira,
                     constituent_code=row.get(fields.get("constituent_code", ""), "").strip(),
                     fund_id=row.get(fields.get("fund_id", ""), "").strip(),
+                    ira_owner_name=ira_owner_name,
+                    ira_from_spouse=ira_from_spouse,
                 )
             )
 
@@ -268,6 +336,7 @@ class ValidationReport:
     rows: dict[int, list[Warning_]] = field(default_factory=dict)
     duplicate_hits: dict[int, list[HistoryHit]] = field(default_factory=dict)
     auto_skip_rows: set[int] = field(default_factory=set)
+    exception_rows: set[int] = field(default_factory=set)
 
     def _add(self, row_index: int, warning: Warning_) -> None:
         self.rows.setdefault(row_index, []).append(warning)
@@ -310,6 +379,8 @@ def validate(
     for row_index, issues in ingest.gift_issues.items():
         for w in issues:
             report._add(row_index, w)
+            if w.rule_id == _IRA_ATTRIBUTION_ERROR:
+                report.exception_rows.add(row_index)
 
     if upload_counts is None:
         upload_counts = Counter(donor.constituent_id for donor in ingest.donors)
