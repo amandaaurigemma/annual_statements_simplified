@@ -365,7 +365,7 @@ def _gift_table(
     header_index = int(bool(title))
     all_rows = rows + ([totals_row] if totals_row else [])
     if title:
-        heading = _paragraph(title, "Helvetica-Bold", font_size, "#1a1a1a")
+        heading = _paragraph(escape(title), "Helvetica-Bold", font_size, "#1a1a1a")
         all_rows.insert(0, [heading, "", ""])
     table = Table(all_rows, colWidths=col_widths, repeatRows=header_index + 1)
     grid_color = HexColor(style.get("grid_color", "#c9c9c9"))
@@ -422,8 +422,9 @@ def _draw_table(
 
 
 def _workplace_gift_sections(
-    gifts: tuple[Gift, ...],
+    donor: Donor,
 ) -> list[list[tuple[str, tuple[Gift, ...]]]]:
+    gifts = donor.gifts
     workplace = tuple(gift for gift in gifts if gift.is_workplace_giving)
     if not workplace:
         return []
@@ -435,7 +436,13 @@ def _workplace_gift_sections(
             return [[("All Other Giving", other)], [("Matching Gift from Company", workplace)]]
         raise ValueError(WORKPLACE_GIVING_WITHOUT_INDIVIDUAL)
 
-    workplace_sections = [("Directed via Workplace Giving", directed)]
+    first_name = donor.merge_fields.get("First Name", "").strip()
+    title = (
+        f"Directed via {first_name}'s Workplace Giving"
+        if first_name
+        else "Directed via Workplace Giving"
+    )
+    workplace_sections = [(title, directed)]
     matching = tuple(gift for gift in workplace if not gift.is_individual)
     if matching:
         workplace_sections.append(("Matching Gift from Company", matching))
@@ -560,7 +567,7 @@ def build_statement_pdf(
     rendered_summary: str = "",
     single_page: bool = False,
 ) -> Path:
-    workplace_sections = _workplace_gift_sections(donor.gifts)
+    workplace_sections = _workplace_gift_sections(donor)
     font_name = _resolve_font(manifest, fonts_dir)
     geo = _page_geometry(manifest)
     style = manifest.raw
