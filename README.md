@@ -19,10 +19,14 @@ gift. Upload the CSV through the usual form.
 
 A soft credit to the primary constituent identifies a spouse IRA gift (`**`).
 A soft credit to the spouse or two blank soft credit values identifies a primary
-IRA gift (`*`). The statement names each IRA owner in its footnotes. Missing
-attribution columns, missing required values, and ambiguous soft credits appear
-in Validation and under **Review → Errors**. Correct the source data and upload
-the affected rows again. Their statements are held from print and email.
+IRA gift (`*`). When soft credits are present and neither household ID matches,
+the gift is attributed to the primary constituent and a warning appears in
+Review and the run summary. The statement names each IRA owner in its footnotes.
+
+Missing attribution columns, missing required values, and gifts that credit both
+household IDs appear in Validation and under **Review → Errors**. Correct the
+source data and upload the affected rows again. Their statements are held from
+print and email.
 
 ## Install and run
 

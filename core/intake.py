@@ -82,7 +82,7 @@ def _ira_owner(
     row: pd.Series,
     fields: dict[str, str],
     constituent_id_header: str,
-) -> tuple[str, bool]:
+) -> tuple[str, bool, bool]:
     spouse_id_header = "Spouse Constituent ID"
     first_name_header = "First Name"
     spouse_name_header = "Spouse First Name"
@@ -107,15 +107,14 @@ def _ira_owner(
     credits_spouse = spouse_id in recipients
     if credits_constituent and credits_spouse:
         raise ValueError("soft credits match both the constituent and spouse IDs")
-    if recipients and not (credits_constituent or credits_spouse):
-        raise ValueError("soft credits do not match the constituent or spouse ID")
+    unmatched_soft_credits = bool(recipients) and not (credits_constituent or credits_spouse)
 
     # A soft credit names the other household member, not the IRA owner.
     owner_header = spouse_name_header if credits_constituent else first_name_header
     owner_name = row[owner_header].strip()
     if not owner_name:
         raise ValueError(f"{owner_header} is blank for the IRA owner")
-    return owner_name, credits_constituent
+    return owner_name, credits_constituent, unmatched_soft_credits
 
 
 def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
@@ -182,13 +181,23 @@ def ingest_csv(csv_bytes: bytes, config: AppConfig) -> IngestResult:
             ira_from_spouse = False
             if is_ira:
                 try:
-                    ira_owner_name, ira_from_spouse = _ira_owner(
+                    ira_owner_name, ira_from_spouse, unmatched_soft_credits = _ira_owner(
                         row, fields, schema.constituent_id_header
                     )
                 except ValueError as exc:
                     issues.append(
                         Warning_(_IRA_ATTRIBUTION_ERROR, "error", f"Gift {idx}: {exc}")
                     )
+                else:
+                    if unmatched_soft_credits:
+                        issues.append(
+                            Warning_(
+                                "W-IRA-SOFT-CREDIT",
+                                "warning",
+                                f"Gift {idx}: No soft credit matches the constituent or spouse ID. "
+                                "Attributed to the primary constituent's IRA.",
+                            )
+                        )
             try:
                 amount = parse_money(amount_raw)
             except Exception:
